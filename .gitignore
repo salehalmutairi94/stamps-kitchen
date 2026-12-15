@@ -1,0 +1,22 @@
+# Rust build output
+/target/
+
+# Confidential environment files
+.env
+.env.*
+!.env.example
+
+# JavaScript dependencies and builds
+node_modules/
+.svelte-kit/
+dist/
+
+# Flutter generated files
+.dart_tool/
+build/
+
+# macOS generated files
+.DS_Store
+
+# IDE-generated files
+.idea/
