@@ -1,0 +1,36 @@
+name: stamps-kitchen
+
+services:
+  postgres:
+    # Uses the official PostgreSQL 18 image.
+    image: postgres:18
+
+    # Identifies the SK development database container.
+    container_name: sk-postgres
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: sk_dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: stamps_kitchen
+
+    # Restricts database access to the local MacBook.
+    ports:
+      - "127.0.0.1:5433:5432"
+
+    # Preserves the database when the container stops.
+    volumes:
+      - sk_pgdata:/var/lib/postgresql
+
+    # Checks whether PostgreSQL is accepting connections.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U sk_dev -d stamps_kitchen
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sk_pgdata:

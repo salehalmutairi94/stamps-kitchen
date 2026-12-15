@@ -1,0 +1,9 @@
+# Defines the Stamps Kitchen Rust workspace.
+[workspace]
+members = ["apps/api"]
+resolver = "3"
+
+# Shared configuration for future Rust packages.
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
