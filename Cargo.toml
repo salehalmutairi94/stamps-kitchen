@@ -1,6 +1,6 @@
 # Defines the Stamps Kitchen Rust workspace.
 [workspace]
-members = ["apps/api"]
+members = ["apps/api", "crates/sk-grocery"]
 resolver = "3"
 
 # Shared configuration for future Rust packages.
