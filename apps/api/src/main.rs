@@ -1,3 +1,5 @@
+mod catalogue;
+
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use serde::Serialize;
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -91,6 +93,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Router::new()
         .route("/api/v1/health", get(health))
         .route("/api/v1/ready", get(readiness))
+        .merge(catalogue::routes())
         .with_state(state);
 
     // Combines the host and port into a listening address.

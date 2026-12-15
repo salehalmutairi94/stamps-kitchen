@@ -1,0 +1,12 @@
+[package]
+name = "sk-grocery"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+# Typed PostgreSQL rows and UUID support.
+sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "derive", "uuid"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+uuid = { version = "1", features = ["serde", "v4"] }

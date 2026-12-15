@@ -25,3 +25,4 @@ tracing = "0.1"
 
 # Configures the logging output.
 tracing-subscriber = "0.3"
+sk-grocery = { version = "0.1.0", path = "../../crates/sk-grocery" }
