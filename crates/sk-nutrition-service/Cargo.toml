@@ -11,4 +11,4 @@ sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-toki
 uuid = "=1.29.3"
 
 [dev-dependencies]
-tokio = { version = "=1.54.2", features = ["macros", "rt"] }
+tokio = { version = "=1.54.2", features = ["macros", "rt", "time"] }
