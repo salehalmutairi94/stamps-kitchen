@@ -35,7 +35,7 @@ struct Problem {
     request_id: Uuid,
 }
 
-fn problem(status: StatusCode, code: &'static str, detail: &'static str) -> Response {
+pub(super) fn problem(status: StatusCode, code: &'static str, detail: &'static str) -> Response {
     let request_id = Uuid::new_v4();
     let body = Problem {
         kind: "about:blank",
@@ -84,7 +84,7 @@ fn failure(error: CatalogueError) -> Response {
 }
 
 // Initial locale negotiation: use the first supported language preference.
-fn arabic(headers: &HeaderMap) -> bool {
+pub(super) fn arabic(headers: &HeaderMap) -> bool {
     let Some(value) = headers
         .get(header::ACCEPT_LANGUAGE)
         .and_then(|v| v.to_str().ok())
@@ -113,7 +113,7 @@ fn arabic(headers: &HeaderMap) -> bool {
 }
 
 // Add response tracing and locale headers to successful responses.
-fn success<T: Serialize>(value: T, is_arabic: bool) -> Response {
+pub(super) fn success<T: Serialize>(value: T, is_arabic: bool) -> Response {
     let mut response = Json(value).into_response();
     response.headers_mut().insert(
         "x-request-id",

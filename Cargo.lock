@@ -1246,8 +1246,11 @@ name = "sk-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "dotenvy",
  "serde",
+ "serde_json",
+ "sk-conversions",
  "sk-grocery",
  "sqlx",
  "tokio",

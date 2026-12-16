@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+sk-conversions = { path = "../../crates/sk-conversions" }
+base64 = "=0.22.1"
+serde_json = "=1.0.157"
 
 # HTTP routing and web server framework.
 axum = "0.8"
