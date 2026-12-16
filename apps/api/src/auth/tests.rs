@@ -51,9 +51,8 @@ async fn call(app: &Router, route: &str, data: String, ip: u8, status: u16) -> V
 
 #[tokio::test]
 async fn invalid_requests_do_not_need_postgres() {
-    let app = enabled().with_state(AppState {
-        db: PgPool::connect_lazy("postgresql://localhost/unused").unwrap(),
-    });
+    let db = PgPool::connect_lazy("postgresql://localhost/unused").unwrap();
+    let app = enabled(&db).with_state(AppState { db: db.clone() });
     call(&app, "login", "{".into(), 1, 400).await;
     call(&app, "register", " ".repeat(9000), 1, 413).await;
     for (field, bad) in [
@@ -115,7 +114,7 @@ async fn auth_http_flow() {
     .execute(&db)
     .await
     .unwrap();
-    let app = enabled().with_state(AppState { db: db.clone() });
+    let app = enabled(&db).with_state(AppState { db: db.clone() });
     let mut fields = registration();
     let ack = call(&app, "register", fields.to_string(), 1, 202).await;
     assert_eq!(ack, json!({"status":"accepted"}));

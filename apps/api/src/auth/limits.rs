@@ -12,6 +12,8 @@ enum Key {
     Register(IpAddr),
     Refresh(IpAddr),
     Logout(IpAddr),
+    ProfileIp(IpAddr),
+    ProfileAccount(uuid::Uuid),
     Principal(uuid::Uuid),
     Login(IpAddr),
     Account(String),
@@ -43,6 +45,13 @@ impl Limits {
 
     pub(super) fn principal(&self, id: uuid::Uuid) -> Result<(), Failure> {
         self.take(Key::Principal(id), Instant::now())
+    }
+
+    pub(super) fn profile_ip(&self, ip: IpAddr) -> Result<(), Failure> {
+        self.take(Key::ProfileIp(ip.to_canonical()), Instant::now())
+    }
+    pub(super) fn profile_account(&self, id: uuid::Uuid) -> Result<(), Failure> {
+        self.take(Key::ProfileAccount(id), Instant::now())
     }
 
     fn take(&self, key: Key, now: Instant) -> Result<(), Failure> {

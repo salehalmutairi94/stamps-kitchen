@@ -108,7 +108,7 @@ async fn session_lifecycle() {
     .execute(&db)
     .await
     .unwrap();
-    let app = enabled().with_state(AppState { db: db.clone() });
+    let app = enabled(&db).with_state(AppState { db: db.clone() });
     let a = "a@sample.invalid";
     let b = "b@sample.invalid";
     for email in [a, b] {

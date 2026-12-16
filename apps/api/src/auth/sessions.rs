@@ -1,6 +1,6 @@
 //! Only mounted inside the existing opt-in development router.
 use super::*;
-use axum::http::HeaderMap;
+
 use sk_auth::{Purpose, Token};
 use sk_identity::sessions::{Scope, rotate};
 
@@ -30,37 +30,9 @@ pub(super) async fn refresh(
     Ok(finish(response, Uuid::new_v4().to_string()))
 }
 
-fn bearer(headers: &HeaderMap) -> Result<Token, Failure> {
-    let mut values = headers.get_all(header::AUTHORIZATION).iter();
-    let value = values
-        .next()
-        .and_then(|v| v.to_str().ok())
-        .ok_or(Failure::Denied)?;
-    let (scheme, raw) = value.split_once(' ').ok_or(Failure::Denied)?;
-    if values.next().is_some() || !scheme.eq_ignore_ascii_case("Bearer") || raw.len() != 48 {
-        return Err(Failure::Denied);
-    }
-    Token::parse(Purpose::Access, raw.to_owned()).map_err(|_| Failure::Denied)
-}
-
-async fn end(
-    state: AppState,
-    peer: SocketAddr,
-    limits: Limits,
-    headers: HeaderMap,
-    scope: Scope,
-) -> Result<Response, Failure> {
-    limits.logout(peer.ip())?;
-    let token = bearer(&headers)?;
-    let principal = {
-        let mut db = state.db.acquire().await.map_err(|_| Failure::Unavailable)?;
-        sk_identity::resolve(&mut db, &token)
-            .await
-            .map_err(service::map_error)?
-            .ok_or(Failure::Denied)?
-    };
-    limits.principal(principal.account_id)?;
-    sk_identity::sessions::logout(&state.db, &token, scope)
+async fn end(state: AppState, auth: guard::Registered, scope: Scope) -> Result<Response, Failure> {
+    // The repository rechecks the bearer under lock before mutating sessions.
+    sk_identity::sessions::logout(&state.db, auth.credential(), scope)
         .await
         .map_err(service::map_error)?;
     Ok(finish(
@@ -68,27 +40,24 @@ async fn end(
         Uuid::new_v4().to_string(),
     ))
 }
-
 pub(super) async fn logout(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    Extension(limits): Extension<Limits>,
-    headers: HeaderMap,
+    Extension(auth): Extension<guard::Registered>,
 ) -> Result<Response, Failure> {
-    end(state, peer, limits, headers, Scope::Current).await
+    end(state, auth, Scope::Current).await
 }
 pub(super) async fn logout_all(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    Extension(limits): Extension<Limits>,
-    headers: HeaderMap,
+    Extension(auth): Extension<guard::Registered>,
 ) -> Result<Response, Failure> {
-    end(state, peer, limits, headers, Scope::All).await
+    end(state, auth, Scope::All).await
 }
 
 #[cfg(test)]
 mod tests {
+    use super::guard::bearer;
     use super::*;
+    use axum::http::HeaderMap;
     #[test]
     fn strict_authorization() {
         let mut h = HeaderMap::new();

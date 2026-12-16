@@ -225,3 +225,39 @@ pub async fn revoke(
     .await?;
     Ok(result.rows_affected() == 1)
 }
+
+/// A self-profile contains no session identifier, password record or token.
+pub struct Profile {
+    pub id: Uuid,
+    pub display_name: String,
+    pub email: String,
+    pub locale: String,
+    pub version: String,
+}
+
+/// Revalidate the specific credential at the read boundary, including concurrent rotation.
+pub async fn own_profile(
+    db: &mut PgConnection,
+    principal: &Principal,
+    token: &Token,
+) -> Result<Option<Profile>, Error> {
+    if token.purpose() != Purpose::Access {
+        return Ok(None);
+    }
+    let row=sqlx::query_as::<_,(Uuid,String,String,String,String)>(
+        "SELECT a.id,a.display_name,a.email,a.locale,
+         encode(sha256(convert_to(jsonb_build_array(a.id,a.display_name,a.email,a.locale,true)::text,'UTF8')),'hex')
+         FROM identity.v_valid_access v JOIN identity.accounts a ON a.id=v.account_id
+         WHERE v.digest=$1 AND v.kind='REGISTERED' AND v.account_id=$2 AND v.session_id=$3",
+    ).bind(&token.digest().for_storage()[..]).bind(principal.account_id).bind(principal.session_id)
+    .fetch_optional(db).await?;
+    Ok(
+        row.map(|(id, display_name, email, locale, version)| Profile {
+            id,
+            display_name,
+            email,
+            locale,
+            version,
+        }),
+    )
+}

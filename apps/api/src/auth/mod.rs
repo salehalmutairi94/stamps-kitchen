@@ -1,4 +1,7 @@
 //! Development-only HTTP adapter for the registered account service.
+mod guard;
+#[cfg(test)]
+mod guard_tests;
 mod limits;
 mod service;
 #[cfg(test)]
@@ -145,25 +148,24 @@ async fn login(
     Ok(finish(response, Uuid::new_v4().to_string()))
 }
 
-fn enabled() -> Router<AppState> {
+fn enabled(db: &sqlx::PgPool) -> Router<AppState> {
     Router::new()
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/refresh", post(sessions::refresh))
-        .route("/api/v1/auth/logout", post(sessions::logout))
-        .route("/api/v1/auth/logout-all", post(sessions::logout_all))
+        .merge(guard::protected(db))
         .layer(DefaultBodyLimit::max(8192))
         .layer(Extension(Limits::default()))
 }
 
-pub(crate) fn routes(host: &str) -> Router<AppState> {
+pub(crate) fn routes(host: &str, db: &sqlx::PgPool) -> Router<AppState> {
     if host
         .parse::<std::net::IpAddr>()
         .is_ok_and(|ip| ip.is_loopback())
         && cfg!(debug_assertions)
         && std::env::var("SK_DEV_AUTH").as_deref() == Ok("1")
     {
-        enabled()
+        enabled(db)
     } else {
         Router::new()
     }

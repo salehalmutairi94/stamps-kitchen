@@ -97,7 +97,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/ready", get(readiness))
         .merge(catalogue::routes())
         .merge(measurements::routes())
-        .merge(auth::routes(&host))
+        .merge(auth::routes(&host, &state.db))
         .with_state(state);
 
     // Combines the host and port into a listening address.
