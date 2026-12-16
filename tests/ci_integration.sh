@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run only on a disposable, script-owned PostgreSQL container.
+[[ "${SK_RUN_CI_INTEGRATION:-}" == 1 ]] || { echo 'Explicit SK_RUN_CI_INTEGRATION=1 required'; exit 1; }
+cd "$(dirname "$0")/.."
+port="${SK_CI_DB_PORT:-5434}"
+case "$port" in
+  5434) ;;
+  5433) [[ "${GITHUB_ACTIONS:-}" == true ]] || { echo 'Port 5433 reserved for hosted CI'; exit 1; } ;;
+  *) echo 'Unsupported test port'; exit 1 ;;
+esac
+name=sk-postgres-003g-ci
+image="${SK_CI_IMAGE:-postgres:18}"
+if docker container inspect "$name" >/dev/null 2>&1; then
+    echo 'CI container already exists; refusing to reuse it'
+    exit 1
+fi
+# Do not accidentally exercise an old API or a database on an occupied port.
+python3 - "$port" <<'PY'
+import socket
+import sys
+for port in (int(sys.argv[1]), 8080):
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', port))
+print('Local test ports available')
+PY
+command -v sqlx >/dev/null
+sqlx --version
+# Verify committed source bytes before applying any database changes.
+(
+    cd data/nutrition/usda-sr-legacy-2018-04/pilot
+    if command -v sha256sum >/dev/null; then
+        sha256sum -c SHA256.txt
+    else
+        shasum -a 256 -c SHA256.txt
+    fi
+)
+# Build before starting the API and use the committed lockfile throughout.
+cargo build -p sk-api --locked
+password="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+export DATABASE_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen?sslmode=disable"
+export APP_HOST=127.0.0.1 APP_PORT=8080
+export SK_LOCAL_DB_TEST_PORT="$port"
+container_id=''
+api_pid=''
+log_file="$(mktemp)"
+cleanup() {
+    status=$?
+    trap - EXIT
+    if [[ -n "$api_pid" ]]; then
+        kill "$api_pid" 2>/dev/null || true
+        wait "$api_pid" 2>/dev/null || true
+    fi
+    if [[ "$status" != 0 ]]; then
+        echo 'Integration failed; API log follows (if started)'
+        cat "$log_file"
+    fi
+    rm -f "$log_file"
+    # Stop only the container created by this invocation; --rm removes it.
+    if [[ -n "$container_id" ]]; then
+        docker stop "$container_id" >/dev/null || true
+    fi
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+container_id="$(POSTGRES_PASSWORD="$password" docker run --rm -d --name "$name" \
+    --publish "127.0.0.1:${port}:5432" \
+    --env POSTGRES_USER=sk_dev --env POSTGRES_DB=stamps_kitchen --env POSTGRES_PASSWORD \
+    "$image")"
+# TCP readiness avoids the temporary initialization-only socket server.
+for ((attempt=0; attempt<60; attempt++)); do
+    if docker exec "$container_id" pg_isready -h 127.0.0.1 -U sk_dev -d stamps_kitchen >/dev/null 2>&1; then
+        break
+    fi
+    sleep 2
+done
+docker exec "$container_id" pg_isready -h 127.0.0.1 -U sk_dev -d stamps_kitchen
+psql_ci() {
+    docker exec -i "$container_id" psql -X -U sk_dev -d stamps_kitchen -v ON_ERROR_STOP=1 "$@"
+}
+# A fresh database must have no user tables.
+[[ "$(psql_ci -Atc "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")" == 0 ]]
+echo '=== Migrations and pre-import SQL integrity ==='
+sqlx migrate run
+sqlx migrate info
+psql_ci < tests/catalogue_integrity.sql
+psql_ci < tests/nutrition_integrity.sql
+# The initial nutrition integrity test requires no external data.
+echo '=== Pilot dry run, persistent import and repeat ==='
+pilot=data/nutrition/usda-sr-legacy-2018-04/pilot/import_pilot.sql
+psql_ci < "$pilot"
+[[ "$(psql_ci -Atc 'SELECT count(*) FROM nutrition.data_sources')" == 0 ]]
+psql_ci -v apply=true < "$pilot"
+psql_ci < "$pilot"
+counts="$(psql_ci -Atc "SELECT (SELECT count(*) FROM grocery.item_types), (SELECT count(*) FROM food.ingredients), (SELECT count(*) FROM food.units), (SELECT count(*) FROM nutrition.nutrients), (SELECT count(*) FROM nutrition.data_sources), (SELECT count(*) FROM nutrition.nutrition_profiles), (SELECT count(*) FROM nutrition.v_eligible_profiles), (SELECT count(*) FROM nutrition.nutrient_values), (SELECT count(*) FROM food.ingredient_conversions)")"
+[[ "$counts" == '113|26|9|34|1|5|5|170|0' ]]
+echo "Pilot counts verified: $counts"
+echo '=== Read-only and rollback-only database integration ==='
+SK_RUN_LOCAL_DB_TESTS=1 cargo test -p sk-nutrition-service --locked --test local_database -- --ignored --nocapture
+SK_RUN_LOCAL_DB_TESTS=1 cargo test -p sk-conversions --locked --test local_database -- --ignored --nocapture
+# Clone the CI pilot only. No connection to the normal development server.
+echo '=== Isolated reliability clone ==='
+docker exec "$container_id" createdb -U sk_dev -T template0 stamps_kitchen_003e4
+docker exec "$container_id" pg_dump -U sk_dev -d stamps_kitchen -Fc | \
+    docker exec -i "$container_id" pg_restore -U sk_dev -d stamps_kitchen_003e4 --exit-on-error --single-transaction
+SK_NUTRITION_TEST_DATABASE_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_003e4?sslmode=disable" \
+SK_RUN_RELIABILITY_TESTS=1 cargo test -p sk-nutrition-service --locked --test reliability -- --ignored --nocapture
+# Start a fresh local API using the disposable database, never the normal .env URL.
+echo '=== HTTP smoke tests ==='
+cargo run -p sk-api --locked > "$log_file" 2>&1 &
+api_pid=$!
+for ((attempt=0; attempt<60; attempt++)); do
+    kill -0 "$api_pid" 2>/dev/null || { echo 'API exited before readiness'; exit 1; }
+    if curl -fsS --max-time 3 http://127.0.0.1:8080/api/v1/ready >/dev/null 2>&1; then
+        break
+    fi
+    sleep 1
+done
+kill -0 "$api_pid"
+curl -fsS --max-time 5 http://127.0.0.1:8080/api/v1/health
+printf '\n'
+curl -fsS --max-time 5 http://127.0.0.1:8080/api/v1/ready
+printf '\n'
+python3 tests/catalogue_smoke.py
+python3 tests/measurements_smoke.py
+echo 'ALL 003G.2 INTEGRATION CHECKS PASSED'

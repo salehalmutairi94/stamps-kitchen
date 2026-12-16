@@ -16,7 +16,13 @@ async fn exact_pairs_and_source_eligibility() {
         options.get_host(),
         "localhost" | "127.0.0.1" | "::1"
     ));
-    assert_eq!(options.get_port(), 5433);
+    // Permit only explicitly approved local database ports.
+    let expected_port: u16 = std::env::var("SK_LOCAL_DB_TEST_PORT")
+        .unwrap_or_else(|_| "5433".to_owned())
+        .parse()
+        .expect("Invalid local test port");
+    assert!(matches!(expected_port, 5433 | 5434));
+    assert_eq!(options.get_port(), expected_port);
     assert_eq!(options.get_database(), Some("stamps_kitchen"));
     assert_eq!(options.get_username(), "sk_dev");
     let mut conn = PgConnection::connect_with(&options).await.unwrap();

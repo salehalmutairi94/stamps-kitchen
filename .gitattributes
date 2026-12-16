@@ -1,0 +1,1 @@
+/data/nutrition/usda-sr-legacy-2018-04/pilot/*.csv -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
