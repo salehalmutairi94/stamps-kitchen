@@ -1256,6 +1256,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sk-conversions"
+version = "0.1.0"
+dependencies = [
+ "dotenvy",
+ "serde",
+ "sk-measurements",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "sk-grocery"
 version = "0.1.0"
 dependencies = [
