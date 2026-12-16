@@ -85,6 +85,17 @@ psql_ci() {
 [[ "$(psql_ci -Atc "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")" == 0 ]]
 echo '=== Migrations and pre-import SQL integrity ==='
 sqlx migrate run
+psql_ci < tests/account_integrity.sql
+# Exercise the down script inside a rolled-back transaction on the disposable DB.
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261216060000 ]]; then
+    {
+        echo 'BEGIN;'
+        cat migrations/20261216060000_account_sessions.down.sql
+        echo "SELECT 1 / ((to_regnamespace('identity') IS NOT NULL AND to_regclass('identity.accounts') IS NULL AND to_regclass('identity.tokens') IS NULL AND to_regclass('identity.sessions') IS NULL AND to_regclass('identity.passwords') IS NULL AND to_regclass('identity.v_valid_access') IS NULL)::int);"
+        echo 'ROLLBACK;'
+    } | psql_ci
+    psql_ci < tests/account_integrity.sql
+fi
 sqlx migrate info
 psql_ci < tests/catalogue_integrity.sql
 psql_ci < tests/nutrition_integrity.sql
@@ -98,6 +109,7 @@ psql_ci < "$pilot"
 counts="$(psql_ci -Atc "SELECT (SELECT count(*) FROM grocery.item_types), (SELECT count(*) FROM food.ingredients), (SELECT count(*) FROM food.units), (SELECT count(*) FROM nutrition.nutrients), (SELECT count(*) FROM nutrition.data_sources), (SELECT count(*) FROM nutrition.nutrition_profiles), (SELECT count(*) FROM nutrition.v_eligible_profiles), (SELECT count(*) FROM nutrition.nutrient_values), (SELECT count(*) FROM food.ingredient_conversions)")"
 [[ "$counts" == '113|26|9|34|1|5|5|170|0' ]]
 echo "Pilot counts verified: $counts"
+psql_ci < tests/pilot_snapshot.sql
 echo '=== Read-only and rollback-only database integration ==='
 SK_RUN_LOCAL_DB_TESTS=1 cargo test -p sk-nutrition-service --locked --test local_database -- --ignored --nocapture
 SK_RUN_LOCAL_DB_TESTS=1 cargo test -p sk-conversions --locked --test local_database -- --ignored --nocapture
