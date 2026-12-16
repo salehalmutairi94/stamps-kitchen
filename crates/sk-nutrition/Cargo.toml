@@ -1,0 +1,6 @@
+[package]
+name = "sk-nutrition"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
