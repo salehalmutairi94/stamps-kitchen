@@ -96,6 +96,8 @@ echo '=== SK-DEV-004F registered access middleware ==='
 SK_AUTH_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::guard_tests::protected_profile -- --ignored --exact
 echo '=== SK-DEV-004G1 registered household integrity ==='
 psql_ci < tests/household_integrity.sql
+echo '=== SK-DEV-004G2 household repository ==='
+SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-households --test repository -- --ignored
 # Exercise both down scripts in reverse dependency order, then roll back.
 if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261216101000 ]]; then
     {
