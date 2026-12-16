@@ -1,3 +1,4 @@
+mod auth;
 mod catalogue;
 mod measurements;
 
@@ -96,6 +97,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/ready", get(readiness))
         .merge(catalogue::routes())
         .merge(measurements::routes())
+        .merge(auth::routes(&host))
         .with_state(state);
 
     // Combines the host and port into a listening address.
@@ -108,7 +110,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("Stamps Kitchen listening on {}", address);
 
     // Starts the HTTP server.
-    axum::serve(listener, app).await?;
+    let service = app.into_make_service_with_connect_info::<std::net::SocketAddr>();
+    axum::serve(listener, service).await?;
 
     Ok(())
 }
