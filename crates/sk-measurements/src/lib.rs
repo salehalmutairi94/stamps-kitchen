@@ -39,6 +39,18 @@ impl Decimal {
     }
 }
 
+impl Decimal {
+    // Construct from exact millionths using the existing storage-bound check.
+    pub fn from_micros(value: i128) -> Result<Self, MeasurementError> {
+        Self::from_scaled(value)
+    }
+
+    // Expose exact millionths without parsing or floating-point conversion.
+    pub fn as_micros(self) -> i128 {
+        self.0
+    }
+}
+
 impl FromStr for Decimal {
     type Err = MeasurementError;
 

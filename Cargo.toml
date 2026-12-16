@@ -7,6 +7,7 @@ members = [
     "crates/sk-measurements",
     "crates/sk-conversions",
     "crates/sk-nutrition",
+    "crates/sk-nutrition-service",
 ]
 resolver = "3"
 
