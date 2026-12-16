@@ -1,4 +1,5 @@
 mod catalogue;
+mod measurements;
 
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use serde::Serialize;
@@ -94,6 +95,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/health", get(health))
         .route("/api/v1/ready", get(readiness))
         .merge(catalogue::routes())
+        .merge(measurements::routes())
         .with_state(state);
 
     // Combines the host and port into a listening address.

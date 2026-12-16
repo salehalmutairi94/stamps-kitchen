@@ -1246,13 +1246,28 @@ name = "sk-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "dotenvy",
  "serde",
+ "serde_json",
+ "sk-conversions",
  "sk-grocery",
  "sqlx",
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "sk-conversions"
+version = "0.1.0"
+dependencies = [
+ "dotenvy",
+ "serde",
+ "sk-measurements",
+ "sqlx",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -1263,6 +1278,26 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "uuid",
+]
+
+[[package]]
+name = "sk-measurements"
+version = "0.1.0"
+
+[[package]]
+name = "sk-nutrition"
+version = "0.1.0"
+
+[[package]]
+name = "sk-nutrition-service"
+version = "0.1.0"
+dependencies = [
+ "sk-conversions",
+ "sk-measurements",
+ "sk-nutrition",
+ "sqlx",
+ "tokio",
  "uuid",
 ]
 

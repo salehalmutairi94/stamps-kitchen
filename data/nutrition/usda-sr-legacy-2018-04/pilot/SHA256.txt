@@ -1,0 +1,3 @@
+f2928d98661a263730a3ccb48d1a0a52e4b7cc36c4fdde7517fc06ae465ce4b7  pilot-nutrients.csv
+31d125d26ca4965e0e067d1c1ba284e83b2b6c136dac5a11bc9a1349cd626b78  pilot-review.csv
+4540ae02a22e52fd0c9ebb57cc4c0656b05904ec1f6ffb79fb299dc5994a6833  import_pilot.sql
