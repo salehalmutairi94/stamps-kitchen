@@ -78,7 +78,7 @@ pub(super) async fn register(pool: &PgPool, input: Register) -> Result<(), Failu
     }
 }
 
-fn map_error(error: repo::Error) -> Failure {
+pub(super) fn map_error(error: repo::Error) -> Failure {
     match error {
         repo::Error::Denied => Failure::Denied,
         _ => Failure::Unavailable,

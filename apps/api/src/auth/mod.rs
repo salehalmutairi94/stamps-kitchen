@@ -2,6 +2,9 @@
 mod limits;
 mod service;
 #[cfg(test)]
+mod session_tests;
+mod sessions;
+#[cfg(test)]
 mod tests;
 
 use crate::AppState;
@@ -146,6 +149,9 @@ fn enabled() -> Router<AppState> {
     Router::new()
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/refresh", post(sessions::refresh))
+        .route("/api/v1/auth/logout", post(sessions::logout))
+        .route("/api/v1/auth/logout-all", post(sessions::logout_all))
         .layer(DefaultBodyLimit::max(8192))
         .layer(Extension(Limits::default()))
 }

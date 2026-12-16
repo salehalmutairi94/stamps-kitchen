@@ -10,6 +10,9 @@ use std::{
 #[derive(Hash, Eq, PartialEq)]
 enum Key {
     Register(IpAddr),
+    Refresh(IpAddr),
+    Logout(IpAddr),
+    Principal(uuid::Uuid),
     Login(IpAddr),
     Account(String),
 }
@@ -30,17 +33,29 @@ impl Limits {
         self.take(Key::Account(email.to_ascii_lowercase()), Instant::now())
     }
 
+    pub(super) fn refresh(&self, ip: IpAddr) -> Result<(), Failure> {
+        self.take(Key::Refresh(ip.to_canonical()), Instant::now())
+    }
+
+    pub(super) fn logout(&self, ip: IpAddr) -> Result<(), Failure> {
+        self.take(Key::Logout(ip.to_canonical()), Instant::now())
+    }
+
+    pub(super) fn principal(&self, id: uuid::Uuid) -> Result<(), Failure> {
+        self.take(Key::Principal(id), Instant::now())
+    }
+
     fn take(&self, key: Key, now: Instant) -> Result<(), Failure> {
         let (max, window) = match key {
-            Key::Register(_) => (60, 60),
-            _ => (5, 900),
+            Key::Login(_) | Key::Account(_) => (5, 900),
+            _ => (60, 60),
         };
         let window = Duration::from_secs(window);
         let mut all = self.0.lock().map_err(|_| Failure::Unavailable)?;
         // Bound memory under high cardinality. Never evict an active window.
         if all.len() >= 8192 && !all.contains_key(&key) {
             all.retain(|k, q| {
-                let ttl = if matches!(k, Key::Register(_)) {
+                let ttl = if !matches!(k, Key::Login(_) | Key::Account(_)) {
                     60
                 } else {
                     900
