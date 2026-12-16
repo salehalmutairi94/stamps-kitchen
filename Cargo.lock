@@ -1304,6 +1304,7 @@ dependencies = [
  "sk-auth",
  "sk-conversions",
  "sk-grocery",
+ "sk-households",
  "sk-identity",
  "sqlx",
  "tokio",

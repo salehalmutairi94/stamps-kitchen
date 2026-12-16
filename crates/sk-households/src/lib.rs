@@ -1,4 +1,6 @@
 //! Registered households. The access credential is the only source of caller identity.
+pub mod creation;
+
 use sk_auth::Token;
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
@@ -11,6 +13,8 @@ pub enum Error {
     StaleRevision,
     InvalidName,
     InvalidLimit,
+    InvalidKey,
+    KeyConflict,
     Database,
 }
 

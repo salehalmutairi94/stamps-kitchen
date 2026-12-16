@@ -98,10 +98,14 @@ echo '=== SK-DEV-004G1 registered household integrity ==='
 psql_ci < tests/household_integrity.sql
 echo '=== SK-DEV-004G2 household repository ==='
 SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-households --test repository -- --ignored
-# Exercise both down scripts in reverse dependency order, then roll back.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261216101000 ]]; then
+echo '=== SK-DEV-004G3 household HTTP ==='
+SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::household_http -- --ignored --exact
+# Exercise all three down scripts in reverse dependency order, then roll back.
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261216133000 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261216133000_household_creation_keys.down.sql
+        echo "SELECT 1 / ((to_regclass('household.creation_keys') IS NULL)::int);"
         cat migrations/20261216101000_household_foundation.down.sql
         echo "SELECT 1 / ((to_regnamespace('household') IS NOT NULL AND to_regclass('household.households') IS NULL AND to_regclass('household.memberships') IS NULL AND to_regclass('household.invitations') IS NULL AND to_regclass('household.v_active_memberships') IS NULL AND to_regclass('identity.accounts') IS NOT NULL)::int);"
         cat migrations/20261216060000_account_sessions.down.sql
