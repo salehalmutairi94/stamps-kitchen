@@ -86,6 +86,8 @@ psql_ci() {
 echo '=== Migrations and pre-import SQL integrity ==='
 sqlx migrate run
 psql_ci < tests/account_integrity.sql
+echo '=== SK-DEV-004C registered accounts and sessions ==='
+SK_IDENTITY_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-identity --test repository -- --ignored
 # Exercise the down script inside a rolled-back transaction on the disposable DB.
 if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261216060000 ]]; then
     {

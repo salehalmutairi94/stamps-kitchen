@@ -1345,6 +1345,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sk-identity"
+version = "0.1.0"
+dependencies = [
+ "sk-auth",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "sk-measurements"
 version = "0.1.0"
 

@@ -1,0 +1,13 @@
+[package]
+name = "sk-identity"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+sk-auth = { path = "../sk-auth" }
+sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "uuid"] }
+uuid = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
