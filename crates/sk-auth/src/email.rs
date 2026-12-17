@@ -2,7 +2,7 @@
 use super::*;
 use hmac::{Hmac, Mac};
 
-pub struct EmailKey(Zeroizing<[u8; 32]>);
+pub struct EmailKey(pub(crate) Zeroizing<[u8; 32]>);
 redact!(EmailKey);
 pub struct EmailToken(Zeroizing<String>);
 redact!(EmailToken);

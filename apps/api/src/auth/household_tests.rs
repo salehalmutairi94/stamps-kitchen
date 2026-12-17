@@ -2,6 +2,7 @@
 mod invitations;
 mod members;
 mod queue;
+mod recovery;
 mod transfer;
 mod verification;
 use super::*;

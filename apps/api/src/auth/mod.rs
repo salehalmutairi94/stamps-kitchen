@@ -7,6 +7,7 @@ mod guard_tests;
 mod household_tests;
 mod households;
 mod limits;
+mod recovery;
 mod service;
 #[cfg(test)]
 mod session_tests;
@@ -203,6 +204,7 @@ fn mail_router(
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/refresh", post(sessions::refresh))
+        .merge(recovery::routes())
         .merge(verification::routes(operator))
         .merge(guard::protected(db))
         .layer(DefaultBodyLimit::max(8192))

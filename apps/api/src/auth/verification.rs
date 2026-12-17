@@ -22,6 +22,10 @@ pub(super) fn routes(operator: Option<MailboxKey>) -> Router<AppState> {
         Some(key) if cfg!(debug_assertions) => public.merge(
             Router::new()
                 .route("/api/v1/dev/email-verifications/pickup", post(pickup))
+                .route(
+                    "/api/v1/dev/password-resets/pickup",
+                    post(super::recovery::pickup),
+                )
                 .layer(Extension(Arc::new(key))),
         ),
         _ => public,
