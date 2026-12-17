@@ -8,7 +8,11 @@ async fn recipe_foundation() {
     let url = std::env::var("SK_RECIPE_TEST_URL").unwrap();
     let opts: PgConnectOptions = url.parse().unwrap();
     assert!(matches!(opts.get_host(), "localhost" | "127.0.0.1" | "::1"));
-    assert_ne!(opts.get_port(), 5433);
+    let hosted_ci = std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true");
+    assert!(
+        opts.get_port() == 5434 || (hosted_ci && opts.get_port() == 5433),
+        "Expected disposable PostgreSQL test port"
+    );
     let db = PgPoolOptions::new()
         .max_connections(2)
         .connect_with(opts)
