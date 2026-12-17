@@ -1,4 +1,5 @@
 //! Development-only HTTP adapter for the registered account service.
+mod delivery;
 mod guard;
 #[cfg(test)]
 mod guard_tests;
@@ -184,7 +185,8 @@ fn enabled(db: &sqlx::PgPool) -> Router<AppState> {
     let operator = std::env::var("SK_DEV_MAILBOX_KEY")
         .ok()
         .and_then(sk_auth::mailbox::MailboxKey::parse);
-    mail_router(db, Arc::new(EmailKey::random().ok()), operator)
+    let delivery = delivery::configure(db, operator.is_some());
+    mail_router(db, delivery, operator)
 }
 
 #[cfg(test)]

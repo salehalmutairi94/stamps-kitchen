@@ -1,6 +1,7 @@
 //! Exercise the real guarded router and an isolated PostgreSQL database.
 mod invitations;
 mod members;
+mod queue;
 mod transfer;
 mod verification;
 use super::*;

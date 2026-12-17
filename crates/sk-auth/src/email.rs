@@ -8,6 +8,18 @@ pub struct EmailToken(Zeroizing<String>);
 redact!(EmailToken);
 
 impl EmailKey {
+    /// Stable local key for restart tests. Never use the pickup credential here.
+    pub fn from_local_secret(input: String) -> Option<Self> {
+        let value = Zeroizing::new(input);
+        let mut bytes = Zeroizing::new([0; 32]);
+        if value.len() != 43
+            || URL_SAFE_NO_PAD.decode_slice(value.as_bytes(), &mut bytes[..]) != Ok(32)
+        {
+            return None;
+        }
+        Some(Self(bytes))
+    }
+
     pub fn random() -> Result<Self, AuthError> {
         let mut bytes = Zeroizing::new([0; 32]);
         getrandom::fill(&mut *bytes).map_err(|_| AuthError::Entropy)?;
@@ -48,6 +60,13 @@ impl EmailToken {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_restart_key() {
+        let load = || EmailKey::from_local_secret(URL_SAFE_NO_PAD.encode([42; 32])).unwrap();
+        let token = || load().derive(&[1; 16], &[2; 16]).digest();
+        assert!(token().for_storage() == token().for_storage());
+        assert!(EmailKey::from_local_secret("bad".into()).is_none());
+    }
     #[test]
     fn binding_and_redaction() {
         let key = EmailKey::random().unwrap();

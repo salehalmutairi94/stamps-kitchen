@@ -14,15 +14,18 @@ async fn email_journey() {
 
 async fn scenario(pool: PgPool) {
     prepare(&pool).await;
+    sqlx::raw_sql(include_str!(
+        "../../../../../migrations/20261217074500_local_mail_queue.up.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let keys = Arc::new(Some(EmailKey::random().unwrap()));
+    let secret = keys.as_ref().as_ref().unwrap();
     let db = AppState { db: pool.clone() };
     let key = URL_SAFE_NO_PAD.encode([7; 32]);
     let operator = format!("Bearer {key}");
-    let app = mail_router(
-        &pool,
-        Arc::new(Some(EmailKey::random().unwrap())),
-        MailboxKey::parse(key),
-    )
-    .with_state(db.clone());
+    let app = mail_router(&pool, Arc::clone(&keys), MailboxKey::parse(key)).with_state(db.clone());
     let off =
         with_delivery(&pool, Arc::new(Some(EmailKey::random().unwrap()))).with_state(db.clone());
     let req = Request::post(PICKUP).body(Body::empty()).unwrap();
@@ -56,6 +59,8 @@ async fn scenario(pool: PgPool) {
         422,
     )
     .await;
+    call(&app, "POST", PICKUP, &operator, "", address.clone(), 404).await;
+    super::queue::exercise(&pool, secret, email).await;
     let (old, _) = call(&app, "POST", PICKUP, &operator, "", address.clone(), 200).await;
     call(&app, "POST", PICKUP, &operator, "", address.clone(), 404).await;
     let (missing, _) = call(
@@ -82,6 +87,7 @@ async fn scenario(pool: PgPool) {
     assert_eq!(missing, resent);
     call(&app, "POST", VERIFY, "", "", old, 422).await;
     call(&app, "POST", VERIFY, "", "", json!({"token":"bad"}), 422).await;
+    super::queue::ready(&pool, secret).await;
     let (fresh, _) = call(&app, "POST", PICKUP, &operator, "", address.clone(), 200).await;
     let run = || {
         let req = Request::post(VERIFY)

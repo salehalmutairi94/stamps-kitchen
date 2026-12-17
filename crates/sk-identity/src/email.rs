@@ -95,7 +95,7 @@ pub async fn take_local(
     let Some(id) = account else { return Ok(None) };
     let nonce = sqlx::query_scalar::<_, Uuid>(
         "SELECT delivery_nonce FROM identity.email_verifications
-        WHERE account_id=$1 AND delivery_nonce IS NOT NULL FOR UPDATE",
+        WHERE account_id=$1 AND delivery_nonce IS NOT NULL AND mail_state='READY' FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
