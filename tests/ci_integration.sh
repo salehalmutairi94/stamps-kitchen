@@ -106,15 +106,19 @@ echo '=== SK-DEV-004G5 household invitations ==='
 SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::invitations::invitation_http -- --ignored --exact
 echo '=== SK-DEV-004G6 ownership transfer ==='
 SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::transfer::transfer_http -- --ignored --exact
+echo '=== SK-DEV-005 diner profiles ==='
+cargo test --locked -p sk-api auth::household_tests::diner_checks::diner_journey -- --exact --list | grep -F "auth::household_tests::diner_checks::diner_journey: test" || exit 1
+SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::diner_checks::diner_journey -- --ignored --exact
 echo '=== SK-DEV-004K identity lifecycle and route boundaries ==='
 SK_DEV_AUTH=1 cargo test --locked -p sk-api auth::household_tests::identity_review::non_loopback_has_no_identity_routes -- --exact
 SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::verification::email_journey -- --ignored --exact
 echo '=== SK-DEV-004H1 email verification integrity ==='
 psql_ci < tests/email_verification_integrity.sql
 # Exercise all seven down scripts in reverse dependency order, then roll back.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261217081500 ]]; then
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261217103000 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261217103000_household_diners.down.sql
         cat migrations/20261217081500_password_recovery.down.sql
         cat migrations/20261217074500_local_mail_queue.down.sql
         cat migrations/20261217034500_email_delivery.down.sql

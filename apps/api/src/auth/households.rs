@@ -20,6 +20,7 @@ pub(super) fn routes() -> Router<AppState> {
         .merge(invitations::routes())
         .merge(members::routes())
         .merge(transfer::routes())
+        .merge(super::diners::routes())
         .route("/api/v1/households", get(list).post(create))
         .route("/api/v1/households/{id}", get(read).patch(rename))
 }

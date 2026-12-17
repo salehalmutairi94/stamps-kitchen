@@ -1,5 +1,6 @@
 //! Development-only HTTP adapter for the registered account service.
 mod delivery;
+mod diners;
 mod guard;
 #[cfg(test)]
 mod guard_tests;
