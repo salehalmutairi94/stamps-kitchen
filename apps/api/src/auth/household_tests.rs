@@ -2,6 +2,7 @@
 mod invitations;
 mod members;
 mod transfer;
+mod verification;
 use super::*;
 use axum::{
     body::{Body, to_bytes},
