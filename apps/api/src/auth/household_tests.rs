@@ -109,6 +109,8 @@ async fn prepare(pool: &PgPool) {
         include_str!("../../../../migrations/20261216133000_household_creation_keys.up.sql"),
         include_str!("../../../../migrations/20261217011000_household_invitation_keys.up.sql"),
         include_str!("../../../../migrations/20261217013500_household_transfer_keys.up.sql"),
+        include_str!("../../../../migrations/20261217023000_email_verification.up.sql"),
+        include_str!("../../../../migrations/20261217034500_email_delivery.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(pool).await.unwrap();
     }

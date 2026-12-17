@@ -2,6 +2,7 @@
 //! Keep authorization, rate limits and HTTP response mapping in the service.
 #![forbid(unsafe_code)]
 
+pub mod email;
 pub mod sessions;
 
 use sk_auth::{AuthError, Password, PasswordRecord, Purpose, Token};

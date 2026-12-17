@@ -108,6 +108,12 @@ async fn session_lifecycle() {
     .execute(&db)
     .await
     .unwrap();
+    for migration in [
+        include_str!("../../../../migrations/20261217023000_email_verification.up.sql"),
+        include_str!("../../../../migrations/20261217034500_email_delivery.up.sql"),
+    ] {
+        sqlx::raw_sql(migration).execute(&db).await.unwrap();
+    }
     let app = enabled(&db).with_state(AppState { db: db.clone() });
     let a = "a@sample.invalid";
     let b = "b@sample.invalid";

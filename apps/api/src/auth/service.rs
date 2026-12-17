@@ -57,7 +57,11 @@ fn validate(input: &Register) -> Result<Locale, Failure> {
     }
 }
 
-pub(super) async fn register(pool: &PgPool, input: Register) -> Result<(), Failure> {
+pub(super) async fn register(
+    pool: &PgPool,
+    input: Register,
+    key: &sk_auth::email::EmailKey,
+) -> Result<(), Failure> {
     let locale = validate(&input)?;
     let email = email(&input.email)?;
     let secret = Password::new(input.password).map_err(|_| Failure::Invalid)?;
@@ -72,7 +76,7 @@ pub(super) async fn register(pool: &PgPool, input: Register) -> Result<(), Failu
         accepted_terms_version: TERMS,
         locale,
     };
-    match repo::register(&mut db, fields, record).await {
+    match repo::email::register_pending(&mut db, fields, record, key).await {
         Ok(_) | Err(repo::Error::DuplicateEmail) => Ok(()),
         Err(_) => Err(Failure::Unavailable),
     }

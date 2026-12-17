@@ -88,7 +88,7 @@ sqlx migrate run
 psql_ci < tests/account_integrity.sql
 echo '=== SK-DEV-004C registered accounts and sessions ==='
 SK_IDENTITY_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-identity --test repository -- --ignored
-echo '=== SK-DEV-004D authentication HTTP tests ==='
+echo '=== SK-DEV-004D and SK-DEV-004H2 registration, email verification and login ==='
 SK_AUTH_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::tests::auth_http_flow -- --ignored --exact
 echo '=== SK-DEV-004E session rotation, concurrency and logout ==='
 SK_AUTH_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::session_tests::session_lifecycle -- --ignored --exact
@@ -108,10 +108,12 @@ echo '=== SK-DEV-004G6 ownership transfer ==='
 SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::transfer::transfer_http -- --ignored --exact
 echo '=== SK-DEV-004H1 email verification integrity ==='
 psql_ci < tests/email_verification_integrity.sql
-# Exercise all six down scripts in reverse dependency order, then roll back.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261217023000 ]]; then
+# Exercise all seven down scripts in reverse dependency order, then roll back.
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261217034500 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261217034500_email_delivery.down.sql
+        echo "SELECT 1 / ((NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema='identity' AND table_name='email_verifications' AND column_name='delivery_nonce'))::int);"
         cat migrations/20261217023000_email_verification.down.sql
         echo "SELECT 1 / ((to_regclass('identity.email_verifications') IS NULL)::int);"
         cat migrations/20261217013500_household_transfer_keys.down.sql

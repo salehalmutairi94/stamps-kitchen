@@ -1,3 +1,4 @@
+mod email;
 use super::*;
 use axum::{
     body::{Body, to_bytes},
@@ -114,10 +115,19 @@ async fn auth_http_flow() {
     .execute(&db)
     .await
     .unwrap();
-    let app = enabled(&db).with_state(AppState { db: db.clone() });
+    for migration in [
+        include_str!("../../../../migrations/20261217023000_email_verification.up.sql"),
+        include_str!("../../../../migrations/20261217034500_email_delivery.up.sql"),
+    ] {
+        sqlx::raw_sql(migration).execute(&db).await.unwrap();
+    }
+    let key = Arc::new(Some(EmailKey::random().unwrap()));
+    let app = with_delivery(&db, key.clone()).with_state(AppState { db: db.clone() });
+    email::failure_probe(&app, &db).await;
     let mut fields = registration();
     let ack = call(&app, "register", fields.to_string(), 1, 202).await;
     assert_eq!(ack, json!({"status":"accepted"}));
+    let original = email::pending(&db).await;
     let good = json!({"email":"case@sample.invalid","password":fields["password"]});
     fields["email"] = good["email"].clone();
     fields["password"] = json!("a different passphrase");
@@ -135,8 +145,7 @@ async fn auth_http_flow() {
         .await
         .unwrap();
     assert_eq!(count, 0);
-    // Test-only simulation of email confirmation, with no public bypass route.
-    assert_eq!(sqlx::query("UPDATE identity.accounts SET verified_at=now() WHERE locale='ar-KW' AND email_key='case@sample.invalid'").execute(&db).await.unwrap().rows_affected(),1);
+    email::verify(&db, key.as_ref().as_ref().unwrap(), original).await;
     let success = call(&app, "login", good.to_string(), 1, 200).await;
     assert_eq!(success["token_type"], "Bearer");
     assert_eq!(success["expires_in"], service::ACCESS);

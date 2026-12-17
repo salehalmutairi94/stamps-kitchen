@@ -24,7 +24,9 @@ use axum::{
 use limits::Limits;
 use serde::Deserialize;
 use serde_json::json;
+use sk_auth::email::EmailKey;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -126,10 +128,12 @@ async fn register(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Extension(limits): Extension<Limits>,
+    Extension(delivery): Extension<Arc<Option<EmailKey>>>,
     payload: Result<Json<Register>, JsonRejection>,
 ) -> Result<Response, Failure> {
     limits.register(peer.ip())?;
-    service::register(&state.db, body(payload)?).await?;
+    let key = delivery.as_ref().as_ref().ok_or(Failure::Unavailable)?;
+    service::register(&state.db, body(payload)?, key).await?;
     // Both new and duplicate submissions get an indistinguishable acknowledgement.
     Ok(finish(
         (StatusCode::ACCEPTED, Json(json!({"status":"accepted"}))).into_response(),
@@ -154,6 +158,10 @@ async fn login(
 }
 
 fn enabled(db: &sqlx::PgPool) -> Router<AppState> {
+    with_delivery(db, Arc::new(EmailKey::random().ok()))
+}
+
+fn with_delivery(db: &sqlx::PgPool, delivery: Arc<Option<EmailKey>>) -> Router<AppState> {
     Router::new()
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
@@ -161,6 +169,7 @@ fn enabled(db: &sqlx::PgPool) -> Router<AppState> {
         .merge(guard::protected(db))
         .layer(DefaultBodyLimit::max(8192))
         .layer(Extension(Limits::default()))
+        .layer(Extension(delivery))
 }
 
 pub(crate) fn routes(host: &str, db: &sqlx::PgPool) -> Router<AppState> {
