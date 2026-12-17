@@ -139,4 +139,5 @@ async fn scenario(pool: PgPool) {
             > 0
     );
     super::security_checks::check(&pool).await;
+    super::identity_review::check(&pool).await;
 }
