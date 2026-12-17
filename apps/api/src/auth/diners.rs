@@ -12,8 +12,11 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
 
+mod restrictions;
+
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .merge(restrictions::routes())
         .route("/api/v1/households/{id}/diners", get(list).post(create))
         .route(
             "/api/v1/households/{id}/diners/{diner_id}",
@@ -357,7 +360,16 @@ async fn remove(
         .bind(id)
         .execute(&mut *tx)
         .await
-        .map_err(db)?;
+        .map_err(|e| {
+            if matches!(
+                e.as_database_error().and_then(|err| err.code()).as_deref(),
+                Some("23001" | "23503")
+            ) {
+                Failure::Household(StatusCode::CONFLICT, "DINER_IN_USE")
+            } else {
+                Failure::Unavailable
+            }
+        })?;
     tx.commit().await.map_err(db)?;
     Ok(finish(
         StatusCode::NO_CONTENT.into_response(),
