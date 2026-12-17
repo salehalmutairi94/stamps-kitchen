@@ -1,4 +1,5 @@
 //! Exercise the real guarded router and an isolated PostgreSQL database.
+mod members;
 use super::*;
 use axum::{
     body::{Body, to_bytes},
@@ -98,15 +99,19 @@ async fn account(app: &Router, pool: &PgPool, email: &str) -> (Uuid, String) {
     )
 }
 
-async fn exercise(pool: PgPool) {
+async fn prepare(pool: &PgPool) {
     for sql in [
         "CREATE SCHEMA identity; CREATE SCHEMA household;",
         include_str!("../../../../migrations/20261216060000_account_sessions.up.sql"),
         include_str!("../../../../migrations/20261216101000_household_foundation.up.sql"),
         include_str!("../../../../migrations/20261216133000_household_creation_keys.up.sql"),
     ] {
-        sqlx::raw_sql(sql).execute(&pool).await.unwrap();
+        sqlx::raw_sql(sql).execute(pool).await.unwrap();
     }
+}
+
+async fn exercise(pool: PgPool) {
+    prepare(&pool).await;
     let app = enabled(&pool).with_state(AppState { db: pool.clone() });
     let (owner, a) = account(&app, &pool, "owner@example.invalid").await;
     let (guest, b) = account(&app, &pool, "other@example.invalid").await;
@@ -272,6 +277,13 @@ async fn exercise(pool: PgPool) {
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 via tests/ci_integration.sh"]
 async fn household_http() {
+    isolated(exercise).await;
+}
+
+async fn isolated<F>(scenario: impl FnOnce(PgPool) -> F)
+where
+    F: std::future::Future<Output = ()> + 'static,
+{
     assert_eq!(std::env::var("SK_RUN_CI_INTEGRATION").as_deref(), Ok("1"));
     let opts: PgConnectOptions = std::env::var("SK_HOUSEHOLD_TEST_URL")
         .unwrap()
@@ -295,9 +307,18 @@ async fn household_http() {
     // Keep cleanup outside the test task so an assertion failure still releases the database.
     let local = tokio::task::LocalSet::new();
     let result = local
-        .run_until(local.spawn_local(exercise(pool.clone())))
+        .run_until(local.spawn_local(scenario(pool.clone())))
         .await;
     drop(local);
+    // Drain all test checkouts before dropping this run's disposable database.
+    // Wait for asynchronous pool returns, then explicitly close each socket.
+    let mut connections = Vec::new();
+    for _ in 0..pool.size() {
+        connections.push(pool.acquire().await.unwrap());
+    }
+    for connection in connections {
+        connection.close().await.unwrap();
+    }
     pool.close().await;
     sqlx::query(&format!("DROP DATABASE {name}"))
         .execute(&admin)

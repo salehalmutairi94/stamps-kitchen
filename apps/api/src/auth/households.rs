@@ -1,4 +1,5 @@
 //! Registered household routes are available only through the existing development guard.
+mod members;
 use super::{guard::Registered, *};
 use axum::{
     extract::{
@@ -14,6 +15,7 @@ use sk_households::{self as repo, Household, Role};
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .merge(members::routes())
         .route("/api/v1/households", get(list).post(create))
         .route("/api/v1/households/{id}", get(read).patch(rename))
 }
@@ -46,6 +48,8 @@ fn map(error: repo::Error) -> Failure {
         InvalidName => Failure::Invalid,
         InvalidLimit | InvalidKey => bad(),
         KeyConflict => Failure::Household(StatusCode::CONFLICT, "IDEMPOTENCY_CONFLICT"),
+        OwnerProtected => Failure::Household(StatusCode::CONFLICT, "OWNER_PROTECTED"),
+        MemberUnavailable => Failure::Household(StatusCode::CONFLICT, "MEMBER_UNAVAILABLE"),
         Database => Failure::Unavailable,
     }
 }

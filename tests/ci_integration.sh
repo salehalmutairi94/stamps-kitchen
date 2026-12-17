@@ -100,6 +100,8 @@ echo '=== SK-DEV-004G2 household repository ==='
 SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-households --test repository -- --ignored
 echo '=== SK-DEV-004G3 household HTTP ==='
 SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::household_http -- --ignored --exact
+echo '=== SK-DEV-004G4 member permissions ==='
+SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::members::member_http -- --ignored --exact
 # Exercise all three down scripts in reverse dependency order, then roll back.
 if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261216133000 ]]; then
     {
