@@ -209,7 +209,9 @@ impl Token {
     }
 }
 
+pub mod email;
 pub mod invitations;
+pub mod mailbox;
 
 #[cfg(test)]
 mod tests;

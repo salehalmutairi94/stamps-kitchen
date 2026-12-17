@@ -1,4 +1,5 @@
 //! Development-only HTTP adapter for the registered account service.
+mod delivery;
 mod guard;
 #[cfg(test)]
 mod guard_tests;
@@ -12,6 +13,7 @@ mod session_tests;
 mod sessions;
 #[cfg(test)]
 mod tests;
+mod verification;
 
 use crate::AppState;
 use axum::{
@@ -24,7 +26,9 @@ use axum::{
 use limits::Limits;
 use serde::Deserialize;
 use serde_json::json;
+use sk_auth::email::EmailKey;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -47,6 +51,8 @@ struct Login {
 enum Failure {
     Invalid,
     Denied,
+    NoMessage,
+    MailboxDenied,
     Limited(u64),
     Unavailable,
     Household(StatusCode, &'static str),
@@ -61,6 +67,16 @@ impl IntoResponse for Failure {
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "INVALID_INPUT",
                 "Check the supplied fields.",
+            ),
+            Self::MailboxDenied => (
+                StatusCode::UNAUTHORIZED,
+                "MAILBOX_DENIED",
+                "Operator credentials required.",
+            ),
+            Self::NoMessage => (
+                StatusCode::NOT_FOUND,
+                "NO_MESSAGE",
+                "No pending test message.",
             ),
             Self::Denied => (
                 StatusCode::UNAUTHORIZED,
@@ -96,6 +112,12 @@ impl IntoResponse for Failure {
             header::CONTENT_TYPE,
             header::HeaderValue::from_static("application/problem+json"),
         );
+        if let Self::MailboxDenied = self {
+            response.headers_mut().insert(
+                header::WWW_AUTHENTICATE,
+                header::HeaderValue::from_static("Bearer"),
+            );
+        }
         if let Self::Limited(seconds) = self {
             response
                 .headers_mut()
@@ -109,6 +131,10 @@ fn finish(mut response: Response, id: String) -> Response {
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
+    );
+    response.headers_mut().insert(
+        "x-content-type-options",
+        header::HeaderValue::from_static("nosniff"),
     );
     response
         .headers_mut()
@@ -126,10 +152,12 @@ async fn register(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Extension(limits): Extension<Limits>,
+    Extension(delivery): Extension<Arc<Option<EmailKey>>>,
     payload: Result<Json<Register>, JsonRejection>,
 ) -> Result<Response, Failure> {
     limits.register(peer.ip())?;
-    service::register(&state.db, body(payload)?).await?;
+    let key = delivery.as_ref().as_ref().ok_or(Failure::Unavailable)?;
+    service::register(&state.db, body(payload)?, key).await?;
     // Both new and duplicate submissions get an indistinguishable acknowledgement.
     Ok(finish(
         (StatusCode::ACCEPTED, Json(json!({"status":"accepted"}))).into_response(),
@@ -154,13 +182,32 @@ async fn login(
 }
 
 fn enabled(db: &sqlx::PgPool) -> Router<AppState> {
+    let operator = std::env::var("SK_DEV_MAILBOX_KEY")
+        .ok()
+        .and_then(sk_auth::mailbox::MailboxKey::parse);
+    let delivery = delivery::configure(db, operator.is_some());
+    mail_router(db, delivery, operator)
+}
+
+#[cfg(test)]
+fn with_delivery(db: &sqlx::PgPool, delivery: Arc<Option<EmailKey>>) -> Router<AppState> {
+    mail_router(db, delivery, None)
+}
+
+fn mail_router(
+    db: &sqlx::PgPool,
+    delivery: Arc<Option<EmailKey>>,
+    operator: Option<sk_auth::mailbox::MailboxKey>,
+) -> Router<AppState> {
     Router::new()
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/refresh", post(sessions::refresh))
+        .merge(verification::routes(operator))
         .merge(guard::protected(db))
         .layer(DefaultBodyLimit::max(8192))
         .layer(Extension(Limits::default()))
+        .layer(Extension(delivery))
 }
 
 pub(crate) fn routes(host: &str, db: &sqlx::PgPool) -> Router<AppState> {
