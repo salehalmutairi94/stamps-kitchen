@@ -17,7 +17,7 @@ struct Patch {
     role: String,
 }
 
-fn assignment(value: &str) -> Result<Change, Failure> {
+pub(super) fn assignment(value: &str) -> Result<Change, Failure> {
     Ok(Change::Assign(match value {
         "EDITOR" => Role::Editor,
         "SHOPPER" => Role::Shopper,

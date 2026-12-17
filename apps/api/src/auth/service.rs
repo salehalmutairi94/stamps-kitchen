@@ -8,7 +8,7 @@ pub(super) const ACCESS: i32 = 900;
 const SESSION: i32 = 604800;
 const TERMS: &str = "dev-v1";
 
-fn email(value: &str) -> Result<String, Failure> {
+pub(super) fn email(value: &str) -> Result<String, Failure> {
     let value = value.trim();
     let (local, host) = value.split_once('@').ok_or(Failure::Invalid)?;
     let label_ok = |s: &str| {

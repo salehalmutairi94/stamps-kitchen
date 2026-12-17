@@ -42,7 +42,7 @@ fn member((user_id, display_name, role, digest, _): Row) -> Result<Member, Error
 }
 
 // Acquire the household before its membership rows. Re-read authority after any wait.
-async fn access(
+pub(super) async fn access(
     db: &mut PgConnection,
     token: &Token,
     id: Uuid,

@@ -1,4 +1,5 @@
 //! Exercise the real guarded router and an isolated PostgreSQL database.
+mod invitations;
 mod members;
 use super::*;
 use axum::{
@@ -105,6 +106,7 @@ async fn prepare(pool: &PgPool) {
         include_str!("../../../../migrations/20261216060000_account_sessions.up.sql"),
         include_str!("../../../../migrations/20261216101000_household_foundation.up.sql"),
         include_str!("../../../../migrations/20261216133000_household_creation_keys.up.sql"),
+        include_str!("../../../../migrations/20261217011000_household_invitation_keys.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(pool).await.unwrap();
     }

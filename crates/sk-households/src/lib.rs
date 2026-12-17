@@ -1,5 +1,6 @@
 //! Registered households. The access credential is the only source of caller identity.
 pub mod creation;
+pub mod invitations;
 pub mod members;
 
 use sk_auth::Token;
@@ -16,6 +17,8 @@ pub enum Error {
     InvalidLimit,
     InvalidKey,
     KeyConflict,
+    InviteUnavailable,
+    AlreadyMember,
     OwnerProtected,
     MemberUnavailable,
     Database,

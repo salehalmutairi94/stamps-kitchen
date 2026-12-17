@@ -1321,6 +1321,7 @@ dependencies = [
  "argon2",
  "base64",
  "getrandom 0.3.4",
+ "hmac",
  "sha2",
  "tokio",
  "zeroize",

@@ -5,6 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+hmac = "=0.12.1"
 argon2 = { version = "0.5.3", features = ["zeroize"] }
 base64 = "=0.22.1"
 getrandom = "0.3"
