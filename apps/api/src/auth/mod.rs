@@ -2,6 +2,7 @@
 mod delivery;
 pub(crate) mod diet_lookups;
 mod diners;
+pub(crate) mod equipment_catalogue;
 mod guard;
 #[cfg(test)]
 mod guard_tests;

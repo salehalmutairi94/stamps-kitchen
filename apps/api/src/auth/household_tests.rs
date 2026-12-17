@@ -1,6 +1,7 @@
 //! Exercise the real guarded router and an isolated PostgreSQL database.
 mod diet_checks;
 mod diner_checks;
+mod equipment_checks;
 mod identity_review;
 mod invitations;
 mod members;
