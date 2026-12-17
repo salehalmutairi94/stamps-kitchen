@@ -97,6 +97,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/ready", get(readiness))
         .merge(catalogue::routes())
         .merge(measurements::routes())
+        .merge(auth::recipe_categories::routes())
         .merge(auth::equipment_catalogue::routes())
         .merge(auth::diet_lookups::routes())
         .merge(auth::routes(&host, &state.db))

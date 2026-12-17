@@ -1,5 +1,7 @@
 //! Internal ingredient conversion service. No HTTP route is registered here.
 
+pub mod recipe;
+
 use serde::{Deserialize, Serialize};
 use sk_measurements::directed::multiply_by_factor;
 use sk_measurements::{Decimal, Dimension, MeasurementError, Unit, convert_same_dimension};
