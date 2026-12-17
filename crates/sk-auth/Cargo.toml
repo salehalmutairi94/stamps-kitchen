@@ -1,0 +1,16 @@
+[package]
+name = "sk-auth"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+argon2 = { version = "0.5.3", features = ["zeroize"] }
+base64 = "=0.22.1"
+getrandom = "0.3"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "sync"] }
+zeroize = "1.8"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
