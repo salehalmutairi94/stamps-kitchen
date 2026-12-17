@@ -8,6 +8,7 @@ mod household_tests;
 mod households;
 mod limits;
 mod recovery;
+mod security;
 mod service;
 #[cfg(test)]
 mod session_tests;

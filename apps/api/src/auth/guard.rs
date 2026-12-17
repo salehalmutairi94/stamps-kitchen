@@ -50,6 +50,7 @@ pub(super) fn bearer(headers: &HeaderMap) -> Result<Token, Failure> {
 pub(super) fn protected(db: &PgPool) -> Router<AppState> {
     let me = Router::new()
         .route("/api/v1/me", get(profile))
+        .merge(super::security::routes())
         .route_layer(from_fn_with_state(
             (db.clone(), Budget::Profile),
             authenticate,

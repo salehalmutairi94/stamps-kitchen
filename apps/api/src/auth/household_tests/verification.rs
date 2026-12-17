@@ -138,4 +138,5 @@ async fn scenario(pool: PgPool) {
             .unwrap()
             > 0
     );
+    super::security_checks::check(&pool).await;
 }
