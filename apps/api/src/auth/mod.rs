@@ -1,5 +1,6 @@
 //! Development-only HTTP adapter for the registered account service.
 mod delivery;
+pub(crate) mod diet_lookups;
 mod diners;
 mod guard;
 #[cfg(test)]
