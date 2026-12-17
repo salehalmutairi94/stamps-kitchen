@@ -47,7 +47,10 @@ pub(super) fn configure(pool: &PgPool, mailbox: bool) -> Arc<Option<EmailKey>> {
                 return;
             };
             while !db.is_closed() {
+                let resets = super::recovery::tick(&db, secret, provider).await;
                 let pause = match tick(&db, secret, provider).await {
+                    Ok(false) if matches!(resets, Ok(true)) => 20,
+                    Ok(false) if resets.is_err() => 5000,
                     Ok(true) => 20,
                     Ok(false) => 500,
                     Err(_) => 5000,

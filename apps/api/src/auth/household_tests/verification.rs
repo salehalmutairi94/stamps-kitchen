@@ -125,6 +125,7 @@ async fn scenario(pool: PgPool) {
     )
     .await;
     assert_eq!(home["role"], "OWNER");
+    super::recovery::exercise(&pool, Arc::clone(&keys), &operator, email, &bearer, &pair).await;
     for _ in 0..2 {
         call(&app, "POST", RESEND, "", "", address.clone(), 202).await;
     }
