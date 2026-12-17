@@ -2,6 +2,9 @@
 mod guard;
 #[cfg(test)]
 mod guard_tests;
+#[cfg(test)]
+mod household_tests;
+mod households;
 mod limits;
 mod service;
 #[cfg(test)]
@@ -46,12 +49,14 @@ enum Failure {
     Denied,
     Limited(u64),
     Unavailable,
+    Household(StatusCode, &'static str),
     Body(StatusCode),
 }
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         let (status, code, detail) = match self {
+            Self::Household(status, code) => (status, code, "Check the household request."),
             Self::Invalid => (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "INVALID_INPUT",

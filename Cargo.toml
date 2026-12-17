@@ -10,6 +10,7 @@ members = [
     "crates/sk-nutrition-service",
     "crates/sk-auth",
     "crates/sk-identity",
+    "crates/sk-households",
 ]
 resolver = "3"
 

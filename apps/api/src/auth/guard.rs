@@ -17,6 +17,10 @@ pub(super) struct Registered {
 }
 
 impl Registered {
+    pub(super) fn account_id(&self) -> Uuid {
+        self.principal.account_id
+    }
+
     pub(super) fn credential(&self) -> &Token {
         &self.credential
     }
@@ -24,6 +28,7 @@ impl Registered {
 
 #[derive(Clone, Copy)]
 enum Budget {
+    Household,
     Profile,
     Logout,
 }
@@ -56,7 +61,11 @@ pub(super) fn protected(db: &PgPool) -> Router<AppState> {
             (db.clone(), Budget::Logout),
             authenticate,
         ));
-    me.merge(logout)
+    let households = households::routes().route_layer(from_fn_with_state(
+        (db.clone(), Budget::Household),
+        authenticate,
+    ));
+    me.merge(logout).merge(households)
 }
 
 async fn authenticate(
@@ -92,6 +101,7 @@ async fn authorize(
     headers: &HeaderMap,
 ) -> Result<Registered, Failure> {
     match budget {
+        Budget::Household => limits.household_ip(peer.ip())?,
         Budget::Profile => limits.profile_ip(peer.ip())?,
         Budget::Logout => limits.logout(peer.ip())?,
     }
@@ -105,6 +115,7 @@ async fn authorize(
             .ok_or(Failure::Denied)?
     };
     match budget {
+        Budget::Household => limits.household_account(principal.account_id)?,
         Budget::Profile => limits.profile_account(principal.account_id)?,
         Budget::Logout => limits.principal(principal.account_id)?,
     }

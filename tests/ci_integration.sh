@@ -94,15 +94,36 @@ echo '=== SK-DEV-004E session rotation, concurrency and logout ==='
 SK_AUTH_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::session_tests::session_lifecycle -- --ignored --exact
 echo '=== SK-DEV-004F registered access middleware ==='
 SK_AUTH_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::guard_tests::protected_profile -- --ignored --exact
-# Exercise the down script inside a rolled-back transaction on the disposable DB.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261216060000 ]]; then
+echo '=== SK-DEV-004G1 registered household integrity ==='
+psql_ci < tests/household_integrity.sql
+echo '=== SK-DEV-004G2 household repository ==='
+SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-households --test repository -- --ignored
+echo '=== SK-DEV-004G3 household HTTP ==='
+SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::household_http -- --ignored --exact
+echo '=== SK-DEV-004G4 member permissions ==='
+SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::members::member_http -- --ignored --exact
+echo '=== SK-DEV-004G5 household invitations ==='
+SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::invitations::invitation_http -- --ignored --exact
+echo '=== SK-DEV-004G6 ownership transfer ==='
+SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::transfer::transfer_http -- --ignored --exact
+# Exercise all five down scripts in reverse dependency order, then roll back.
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261217013500 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261217013500_household_transfer_keys.down.sql
+        echo "SELECT 1 / ((to_regclass('household.transfer_keys') IS NULL)::int);"
+        cat migrations/20261217011000_household_invitation_keys.down.sql
+        echo "SELECT 1 / ((to_regclass('household.invitation_keys') IS NULL)::int);"
+        cat migrations/20261216133000_household_creation_keys.down.sql
+        echo "SELECT 1 / ((to_regclass('household.creation_keys') IS NULL)::int);"
+        cat migrations/20261216101000_household_foundation.down.sql
+        echo "SELECT 1 / ((to_regnamespace('household') IS NOT NULL AND to_regclass('household.households') IS NULL AND to_regclass('household.memberships') IS NULL AND to_regclass('household.invitations') IS NULL AND to_regclass('household.v_active_memberships') IS NULL AND to_regclass('identity.accounts') IS NOT NULL)::int);"
         cat migrations/20261216060000_account_sessions.down.sql
         echo "SELECT 1 / ((to_regnamespace('identity') IS NOT NULL AND to_regclass('identity.accounts') IS NULL AND to_regclass('identity.tokens') IS NULL AND to_regclass('identity.sessions') IS NULL AND to_regclass('identity.passwords') IS NULL AND to_regclass('identity.v_valid_access') IS NULL)::int);"
         echo 'ROLLBACK;'
     } | psql_ci
     psql_ci < tests/account_integrity.sql
+    psql_ci < tests/household_integrity.sql
 fi
 sqlx migrate info
 psql_ci < tests/catalogue_integrity.sql

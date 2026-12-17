@@ -12,6 +12,8 @@ enum Key {
     Register(IpAddr),
     Refresh(IpAddr),
     Logout(IpAddr),
+    HouseholdIp(IpAddr),
+    HouseholdAccount(uuid::Uuid),
     ProfileIp(IpAddr),
     ProfileAccount(uuid::Uuid),
     Principal(uuid::Uuid),
@@ -23,6 +25,14 @@ enum Key {
 pub(super) struct Limits(Arc<Mutex<HashMap<Key, VecDeque<Instant>>>>);
 
 impl Limits {
+    pub(super) fn household_ip(&self, ip: IpAddr) -> Result<(), Failure> {
+        self.take(Key::HouseholdIp(ip.to_canonical()), Instant::now())
+    }
+
+    pub(super) fn household_account(&self, id: uuid::Uuid) -> Result<(), Failure> {
+        self.take(Key::HouseholdAccount(id), Instant::now())
+    }
+
     pub(super) fn register(&self, ip: IpAddr) -> Result<(), Failure> {
         self.take(Key::Register(ip.to_canonical()), Instant::now())
     }

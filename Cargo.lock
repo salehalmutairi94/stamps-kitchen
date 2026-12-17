@@ -1304,6 +1304,7 @@ dependencies = [
  "sk-auth",
  "sk-conversions",
  "sk-grocery",
+ "sk-households",
  "sk-identity",
  "sqlx",
  "tokio",
@@ -1320,6 +1321,7 @@ dependencies = [
  "argon2",
  "base64",
  "getrandom 0.3.4",
+ "hmac",
  "sha2",
  "tokio",
  "zeroize",
@@ -1345,6 +1347,17 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "uuid",
+]
+
+[[package]]
+name = "sk-households"
+version = "0.1.0"
+dependencies = [
+ "sk-auth",
+ "sk-identity",
+ "sqlx",
+ "tokio",
  "uuid",
 ]
 
