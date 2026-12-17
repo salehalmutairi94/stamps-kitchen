@@ -104,10 +104,14 @@ echo '=== SK-DEV-004G4 member permissions ==='
 SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::members::member_http -- --ignored --exact
 echo '=== SK-DEV-004G5 household invitations ==='
 SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::invitations::invitation_http -- --ignored --exact
-# Exercise all four down scripts in reverse dependency order, then roll back.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261217011000 ]]; then
+echo '=== SK-DEV-004G6 ownership transfer ==='
+SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::transfer::transfer_http -- --ignored --exact
+# Exercise all five down scripts in reverse dependency order, then roll back.
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261217013500 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261217013500_household_transfer_keys.down.sql
+        echo "SELECT 1 / ((to_regclass('household.transfer_keys') IS NULL)::int);"
         cat migrations/20261217011000_household_invitation_keys.down.sql
         echo "SELECT 1 / ((to_regclass('household.invitation_keys') IS NULL)::int);"
         cat migrations/20261216133000_household_creation_keys.down.sql

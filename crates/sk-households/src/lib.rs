@@ -2,6 +2,7 @@
 pub mod creation;
 pub mod invitations;
 pub mod members;
+pub mod transfer;
 
 use sk_auth::Token;
 use sqlx::{Connection, PgConnection};
@@ -17,6 +18,8 @@ pub enum Error {
     InvalidLimit,
     InvalidKey,
     KeyConflict,
+    SelfTransfer,
+    TransferSuperseded,
     InviteUnavailable,
     AlreadyMember,
     OwnerProtected,

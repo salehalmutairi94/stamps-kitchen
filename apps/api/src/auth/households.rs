@@ -1,6 +1,7 @@
 //! Registered household routes are available only through the existing development guard.
 mod invitations;
 mod members;
+mod transfer;
 use super::{guard::Registered, *};
 use axum::{
     extract::{
@@ -18,6 +19,7 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .merge(invitations::routes())
         .merge(members::routes())
+        .merge(transfer::routes())
         .route("/api/v1/households", get(list).post(create))
         .route("/api/v1/households/{id}", get(read).patch(rename))
 }
@@ -54,6 +56,8 @@ fn map(error: repo::Error) -> Failure {
         MemberUnavailable => Failure::Household(StatusCode::CONFLICT, "MEMBER_UNAVAILABLE"),
         InviteUnavailable => Failure::Household(StatusCode::NOT_FOUND, "INVITATION_UNAVAILABLE"),
         AlreadyMember => Failure::Household(StatusCode::CONFLICT, "ALREADY_MEMBER"),
+        SelfTransfer => Failure::Household(StatusCode::CONFLICT, "SELF_TRANSFER"),
+        TransferSuperseded => Failure::Household(StatusCode::CONFLICT, "TRANSFER_SUPERSEDED"),
         Database => Failure::Unavailable,
     }
 }
