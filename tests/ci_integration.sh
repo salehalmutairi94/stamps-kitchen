@@ -106,10 +106,14 @@ echo '=== SK-DEV-004G5 household invitations ==='
 SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::invitations::invitation_http -- --ignored --exact
 echo '=== SK-DEV-004G6 ownership transfer ==='
 SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-api auth::household_tests::transfer::transfer_http -- --ignored --exact
-# Exercise all five down scripts in reverse dependency order, then roll back.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261217013500 ]]; then
+echo '=== SK-DEV-004H1 email verification integrity ==='
+psql_ci < tests/email_verification_integrity.sql
+# Exercise all six down scripts in reverse dependency order, then roll back.
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261217023000 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261217023000_email_verification.down.sql
+        echo "SELECT 1 / ((to_regclass('identity.email_verifications') IS NULL)::int);"
         cat migrations/20261217013500_household_transfer_keys.down.sql
         echo "SELECT 1 / ((to_regclass('household.transfer_keys') IS NULL)::int);"
         cat migrations/20261217011000_household_invitation_keys.down.sql
@@ -124,6 +128,7 @@ if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 202612170
     } | psql_ci
     psql_ci < tests/account_integrity.sql
     psql_ci < tests/household_integrity.sql
+    psql_ci < tests/email_verification_integrity.sql
 fi
 sqlx migrate info
 psql_ci < tests/catalogue_integrity.sql
