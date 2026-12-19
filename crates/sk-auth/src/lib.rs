@@ -212,6 +212,7 @@ impl Token {
 pub mod email;
 pub mod invitations;
 pub mod mailbox;
+pub mod recipe_link;
 pub mod reset;
 
 #[cfg(test)]
