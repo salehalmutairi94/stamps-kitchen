@@ -24,6 +24,7 @@ pub(super) fn routes() -> Router<AppState> {
         .merge(recipes::routes())
         .merge(basket::routes())
         .merge(basket::preview::routes())
+        .merge(basket::planner::routes())
         .route("/api/v1/households/{id}/diners", get(list).post(create))
         .route(
             "/api/v1/households/{id}/diners/{diner_id}",
