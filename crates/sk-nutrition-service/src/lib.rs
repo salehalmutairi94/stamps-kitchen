@@ -1,5 +1,7 @@
 //! Internal, read-only nutrition service. Input quantities describe edible food,
 //! not purchased weight; no yield, density, or cooking-retention inference.
+pub mod recipe;
+
 use sk_conversions::{ConversionError, ConversionRequest, convert};
 use sk_measurements::{Decimal, MeasurementError};
 use sk_nutrition::{Contribution, Coverage, NutrientResult, NutritionError, calculate_nutrient};
