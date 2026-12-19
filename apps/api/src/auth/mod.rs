@@ -10,6 +10,7 @@ mod guard_tests;
 mod household_tests;
 mod households;
 mod limits;
+pub(crate) mod market;
 pub(crate) mod recipe_categories;
 mod recovery;
 mod security;
