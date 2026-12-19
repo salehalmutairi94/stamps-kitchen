@@ -171,6 +171,9 @@ echo '=== Read-only and rollback-only database integration ==='
 SK_RUN_LOCAL_DB_TESTS=1 cargo test -p sk-nutrition-service --locked --test local_database -- --ignored --nocapture
 SK_RUN_LOCAL_DB_TESTS=1 cargo test -p sk-conversions --locked --test local_database -- --ignored --nocapture
 # Clone the CI pilot only. No connection to the normal development server.
+echo '=== SK-DEV-008DEF recipe evaluation ==='
+cargo test --locked -p sk-nutrition-service --lib recipe::tests::recipe_evaluation -- --exact --list | grep -F "recipe::tests::recipe_evaluation: test" || exit 1
+SK_RECIPE_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-nutrition-service --lib recipe::tests::recipe_evaluation -- --ignored --exact
 echo '=== Isolated reliability clone ==='
 docker exec "$container_id" createdb -U sk_dev -T template0 stamps_kitchen_003e4
 docker exec "$container_id" pg_dump -U sk_dev -d stamps_kitchen -Fc | \
