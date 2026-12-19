@@ -8,6 +8,7 @@ mod members;
 mod queue;
 mod recipe_api;
 mod recipe_checks;
+mod recipe_library;
 mod recipe_lifecycle;
 mod recovery;
 mod security_checks;

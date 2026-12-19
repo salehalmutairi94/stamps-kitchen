@@ -159,7 +159,7 @@ async fn save(
                     "SELECT coalesce(c.access_tag,s.version_id),
  EXISTS(SELECT FROM food.recipe_reviews WHERE id=c.review_id AND state='PENDING')
  FROM food.recipe_cards c JOIN food.v_recipe_summaries s ON s.id=c.id
- WHERE c.id=$1 AND c.household_id=$2 AND c.visibility=$3 AND c.source='COMMUNITY'
+ WHERE c.id=$1 AND c.household_id=$2 AND c.visibility=$3 AND (c.source='COMMUNITY' OR (c.source='ADAPTED' AND c.visibility='PRIVATE'))
  AND c.visibility IN ('FAMILY','PRIVATE') AND food.recipe_visible(c,$4) FOR UPDATE OF c",
                 )
                 .bind(r)

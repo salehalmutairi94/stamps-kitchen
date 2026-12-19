@@ -2,12 +2,14 @@
 use super::*;
 use axum::routing::post;
 mod evaluation;
+mod library;
 mod lifecycle;
 mod write;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .merge(lifecycle::routes())
+        .merge(library::routes())
         .route("/api/v1/recipes", get(catalogue).post(write::create))
         .route("/api/v1/recipes/{recipe_id}", get(card))
         .route(
