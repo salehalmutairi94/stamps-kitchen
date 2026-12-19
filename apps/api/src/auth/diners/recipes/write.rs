@@ -53,7 +53,7 @@ fn decimal(s: &str) -> bool {
 }
 impl Draft {
     fn validate(&self) -> Result<(), Failure> {
-        if self.visibility != "FAMILY"
+        if !matches!(self.visibility.as_str(), "FAMILY" | "PRIVATE")
             || !matches!(self.language.as_str(), "en" | "ar-KW")
             || self.title.trim().is_empty()
             || self.title.len() > 512
@@ -155,22 +155,42 @@ async fn save(
         Some((v, true)) => v,
         None => {
             let r = if let Some(r) = recipe {
-                let current=sqlx::query_scalar::<_,Uuid>("SELECT version_id FROM food.v_recipe_summaries WHERE id=$1 AND household_id=$2 AND visibility='FAMILY' AND source='COMMUNITY'")
- .bind(r).bind(h).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(absent)?;
-                if expected != Some(etag(current).as_str()) {
+                let current = sqlx::query_as::<_, (Uuid, bool)>(
+                    "SELECT coalesce(c.access_tag,s.version_id),
+ EXISTS(SELECT FROM food.recipe_reviews WHERE id=c.review_id AND state='PENDING')
+ FROM food.recipe_cards c JOIN food.v_recipe_summaries s ON s.id=c.id
+ WHERE c.id=$1 AND c.household_id=$2 AND c.visibility=$3 AND c.source='COMMUNITY'
+ AND c.visibility IN ('FAMILY','PRIVATE') AND food.recipe_visible(c,$4) FOR UPDATE OF c",
+                )
+                .bind(r)
+                .bind(h)
+                .bind(&draft.visibility)
+                .bind(actor)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+                .ok_or_else(absent)?;
+                if expected != Some(etag(current.0).as_str()) {
                     return Err(Failure::Household(
                         StatusCode::PRECONDITION_FAILED,
                         "PRECONDITION_FAILED",
+                    ));
+                }
+                if current.1 {
+                    return Err(Failure::Household(
+                        StatusCode::CONFLICT,
+                        "RECIPE_STATE_CONFLICT",
                     ));
                 }
                 r
             } else {
                 sqlx::query_scalar::<_, Uuid>(
                     "INSERT INTO food.recipe_cards(creator_id,household_id,visibility,source)
- VALUES($1,$2,'FAMILY','COMMUNITY') RETURNING id",
+ VALUES($1,$2,$3,'COMMUNITY') RETURNING id",
                 )
                 .bind(actor)
                 .bind(h)
+                .bind(&draft.visibility)
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?
@@ -198,8 +218,8 @@ async fn save(
     let result=sqlx::query_scalar::<_,String>("SELECT CASE WHEN $3 THEN food.recipe_document(v.id) ELSE
  jsonb_build_object('id',c.id,'title',v.title,'visibility',c.visibility,'source',c.source,'version_id',v.id,'lifecycle_status','SEALED') END::text
  FROM food.recipe_versions v JOIN food.recipe_cards c ON c.id=v.recipe_id
- WHERE v.id=$1 AND c.household_id=$2 AND c.visibility='FAMILY' AND v.sealed_at IS NOT NULL")
- .bind(v).bind(h).bind(recipe.is_some()).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(absent)?;
+ WHERE v.id=$1 AND c.household_id=$2 AND c.visibility=$4 AND food.recipe_version_visible(c,v,$5)")
+ .bind(v).bind(h).bind(recipe.is_some()).bind(&draft.visibility).bind(actor).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(absent)?;
     let response = tagged(decode(&result)?, v, true)?;
     tx.commit().await.map_err(db)?;
     Ok(response)

@@ -88,11 +88,11 @@ pub(super) async fn run(
     }
     sqlx::query("SELECT 1 FROM food.recipe_cards c JOIN food.recipe_versions v ON v.recipe_id=c.id
  JOIN food.recipe_methods m ON m.version_id=v.id WHERE c.id=$1 AND v.id=$2 AND m.id=$3 AND v.sealed_at IS NOT NULL
- AND food.recipe_visible(c,$4) AND (c.visibility='PUBLIC' OR c.household_id=$5)")
+ AND food.recipe_version_visible(c,v,$4) AND (c.visibility='PUBLIC' OR c.household_id=$5)")
  .bind(id(&data.recipe_id)?).bind(request.version).bind(request.method).bind(actor).bind(h)
  .fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(absent)?;
     use engine::Error as E;
-    let result = match engine::evaluate_authorized(&mut tx, &request).await {
+    let result = match engine::evaluate_for_actor(&mut tx, &request, actor).await {
         Ok(value) => render(value),
         Err(E::Blocked(f)) => json!({"status":"BLOCKED","findings":findings(&f)}),
         Err(E::UnavailableMethod) => json!({"status":"METHOD_UNAVAILABLE"}),

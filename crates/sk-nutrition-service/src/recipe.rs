@@ -153,18 +153,38 @@ pub async fn evaluate_authorized(
     snapshot(tx, request).await
 }
 
+pub async fn evaluate_for_actor(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    r: &Request,
+    actor: Uuid,
+) -> Result<Evaluation, Error> {
+    let level: String = sqlx::query_scalar("SHOW transaction_isolation")
+        .fetch_one(&mut **tx)
+        .await?;
+    if !matches!(level.as_str(), "repeatable read" | "serializable") {
+        return Err(Error::UnavailableMethod);
+    }
+    snapshot_for(tx, r, Some(actor)).await
+}
 async fn snapshot(db: &mut PgConnection, r: &Request) -> Result<Evaluation, Error> {
+    snapshot_for(db, r, None).await
+}
+async fn snapshot_for(
+    db: &mut PgConnection,
+    r: &Request,
+    actor: Option<Uuid>,
+) -> Result<Evaluation, Error> {
     party(&r.diners)?;
     let base: String = sqlx::query_scalar(
         "SELECT m.base_servings::text FROM food.recipe_methods m
  JOIN food.recipe_versions v ON v.id=m.version_id JOIN food.recipe_cards c ON c.id=v.recipe_id
  WHERE m.version_id=$1 AND m.id=$2 AND v.sealed_at IS NOT NULL
- AND (c.visibility='PUBLIC' OR (c.visibility='FAMILY' AND c.household_id=$3))
+ AND ((c.visibility='PUBLIC' OR c.household_id=$3) AND
+ CASE WHEN $4::uuid IS NULL THEN (c.visibility='FAMILY' OR (c.visibility='PUBLIC' AND c.source='SK_EDITORIAL'))
+ ELSE food.recipe_version_visible(c,v,$4) END)
  AND food.method_equipment_compatible($3,m.id)",
     )
-    .bind(r.version)
-    .bind(r.method)
-    .bind(r.household)
+    .bind(r.version).bind(r.method).bind(r.household).bind(actor)
     .fetch_optional(&mut *db)
     .await?
     .ok_or(Error::UnavailableMethod)?;

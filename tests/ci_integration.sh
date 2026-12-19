@@ -124,9 +124,10 @@ SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test
 echo '=== SK-DEV-004H1 email verification integrity ==='
 psql_ci < tests/email_verification_integrity.sql
 # Exercise all seven down scripts in reverse dependency order, then roll back.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261219180000 ]]; then
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261219193000 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261219193000_recipe_lifecycle.down.sql
         cat migrations/20261219180000_recipe_api.down.sql
         cat migrations/20261217153000_recipe_foundation.down.sql
         cat migrations/20261217143000_household_equipment.down.sql
@@ -183,6 +184,9 @@ for pass in 1 2; do
 done
 cargo test --locked -p sk-api auth::household_tests::recipe_api::recipe_journey -- --exact --list | grep -F "auth::household_tests::recipe_api::recipe_journey: test" || exit 1
 SK_RECIPE_API_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_008gh?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::recipe_api::recipe_journey -- --ignored --exact
+echo '=== SK-DEV-008I private recipes and publication review ==='
+cargo test --locked -p sk-api auth::household_tests::recipe_lifecycle::publication -- --exact --list | grep -F "auth::household_tests::recipe_lifecycle::publication: test" || exit 1
+SK_RECIPE_API_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_008gh?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::recipe_lifecycle::publication -- --ignored --exact
 echo '=== Isolated reliability clone ==='
 docker exec "$container_id" createdb -U sk_dev -T template0 stamps_kitchen_003e4
 docker exec "$container_id" pg_dump -U sk_dev -d stamps_kitchen -Fc | \

@@ -2,10 +2,12 @@
 use super::*;
 use axum::routing::post;
 mod evaluation;
+mod lifecycle;
 mod write;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .merge(lifecycle::routes())
         .route("/api/v1/recipes", get(catalogue).post(write::create))
         .route("/api/v1/recipes/{recipe_id}", get(card))
         .route(
@@ -125,7 +127,7 @@ async fn card(
 ) -> Result<Response, Failure> {
     let Path(raw) = path.map_err(|_| bad())?;
     let (v, s) = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT s.version_id,s.summary::text FROM food.v_recipe_summaries s
+        "SELECT coalesce(c.access_tag,s.version_id),s.summary::text FROM food.v_recipe_summaries s
  JOIN food.recipe_cards c ON c.id=s.id WHERE c.id=$1 AND food.recipe_visible(c,$2)",
     )
     .bind(id(&raw)?)
@@ -150,7 +152,7 @@ async fn history(
     let (n, after) = p.bounds()?;
     let rows = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT v.id,food.recipe_document(v.id)::text FROM food.recipe_cards c
- JOIN food.recipe_versions v ON v.recipe_id=c.id WHERE c.id=$1 AND food.recipe_visible(c,$2)
+ JOIN food.recipe_versions v ON v.recipe_id=c.id WHERE c.id=$1 AND food.recipe_version_visible(c,v,$2)
  AND v.sealed_at IS NOT NULL AND v.id>$3 ORDER BY v.id LIMIT $4",
     )
     .bind(id(&raw)?)
@@ -167,7 +169,7 @@ async fn history(
 }
 async fn document(pool: &PgPool, user: &Registered, r: Uuid, v: Uuid) -> Result<Value, Failure> {
     let text=sqlx::query_scalar::<_,String>("SELECT food.recipe_document(v.id)::text FROM food.recipe_versions v
- JOIN food.recipe_cards c ON c.id=v.recipe_id WHERE c.id=$1 AND v.id=$2 AND v.sealed_at IS NOT NULL AND food.recipe_visible(c,$3)")
+ JOIN food.recipe_cards c ON c.id=v.recipe_id WHERE c.id=$1 AND v.id=$2 AND v.sealed_at IS NOT NULL AND food.recipe_version_visible(c,v,$3)")
  .bind(r).bind(v).bind(user.account_id()).fetch_optional(pool).await.map_err(db)?.ok_or_else(absent)?;
     decode(&text)
 }
