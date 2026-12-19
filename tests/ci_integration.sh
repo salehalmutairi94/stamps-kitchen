@@ -124,9 +124,10 @@ SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test
 echo '=== SK-DEV-004H1 email verification integrity ==='
 psql_ci < tests/email_verification_integrity.sql
 # Exercise all seven down scripts in reverse dependency order, then roll back.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261217153000 ]]; then
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261219180000 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261219180000_recipe_api.down.sql
         cat migrations/20261217153000_recipe_foundation.down.sql
         cat migrations/20261217143000_household_equipment.down.sql
         cat migrations/20261217120000_household_restrictions.down.sql
@@ -174,6 +175,14 @@ SK_RUN_LOCAL_DB_TESTS=1 cargo test -p sk-conversions --locked --test local_datab
 echo '=== SK-DEV-008DEF recipe evaluation ==='
 cargo test --locked -p sk-nutrition-service --lib recipe::tests::recipe_evaluation -- --exact --list | grep -F "recipe::tests::recipe_evaluation: test" || exit 1
 SK_RECIPE_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test --locked -p sk-nutrition-service --lib recipe::tests::recipe_evaluation -- --ignored --exact
+echo '=== SK-DEV-008GH recipe HTTP and bilingual starter data ==='
+docker exec "$container_id" createdb -U sk_dev -T template0 stamps_kitchen_008gh
+docker exec "$container_id" pg_dump -U sk_dev -d stamps_kitchen -Fc | docker exec -i "$container_id" pg_restore -U sk_dev -d stamps_kitchen_008gh --exit-on-error --single-transaction
+for pass in 1 2; do
+    docker exec -i "$container_id" psql -X -U sk_dev -d stamps_kitchen_008gh -v ON_ERROR_STOP=1 < data/recipes/starter.sql
+done
+cargo test --locked -p sk-api auth::household_tests::recipe_api::recipe_journey -- --exact --list | grep -F "auth::household_tests::recipe_api::recipe_journey: test" || exit 1
+SK_RECIPE_API_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_008gh?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::recipe_api::recipe_journey -- --ignored --exact
 echo '=== Isolated reliability clone ==='
 docker exec "$container_id" createdb -U sk_dev -T template0 stamps_kitchen_003e4
 docker exec "$container_id" pg_dump -U sk_dev -d stamps_kitchen -Fc | \

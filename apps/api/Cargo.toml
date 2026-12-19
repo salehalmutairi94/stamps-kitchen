@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+sk-nutrition-service = { path = "../../crates/sk-nutrition-service" }
 sk-households = { path = "../../crates/sk-households" }
 sk-auth = { path = "../../crates/sk-auth" }
 sk-identity = { path = "../../crates/sk-identity" }

@@ -139,6 +139,20 @@ pub async fn evaluate(pool: &PgPool, r: &Request) -> Result<Evaluation, Error> {
     Ok(result)
 }
 
+/// Run in the caller's authorized, repeatable-read transaction.
+pub async fn evaluate_authorized(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &Request,
+) -> Result<Evaluation, Error> {
+    let level: String = sqlx::query_scalar("SHOW transaction_isolation")
+        .fetch_one(&mut **tx)
+        .await?;
+    if !matches!(level.as_str(), "repeatable read" | "serializable") {
+        return Err(Error::UnavailableMethod);
+    }
+    snapshot(tx, request).await
+}
+
 async fn snapshot(db: &mut PgConnection, r: &Request) -> Result<Evaluation, Error> {
     party(&r.diners)?;
     let base: String = sqlx::query_scalar(

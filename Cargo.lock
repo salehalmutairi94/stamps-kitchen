@@ -1306,6 +1306,7 @@ dependencies = [
  "sk-grocery",
  "sk-households",
  "sk-identity",
+ "sk-nutrition-service",
  "sqlx",
  "tokio",
  "tower",
