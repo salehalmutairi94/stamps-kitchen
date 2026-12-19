@@ -12,6 +12,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
 
+mod basket;
 mod equipment;
 mod recipes;
 mod restrictions;
@@ -21,6 +22,7 @@ pub(super) fn routes() -> Router<AppState> {
         .merge(restrictions::routes())
         .merge(equipment::routes())
         .merge(recipes::routes())
+        .merge(basket::routes())
         .route("/api/v1/households/{id}/diners", get(list).post(create))
         .route(
             "/api/v1/households/{id}/diners/{diner_id}",

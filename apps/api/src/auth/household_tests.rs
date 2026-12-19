@@ -1,4 +1,5 @@
 //! Exercise the real guarded router and an isolated PostgreSQL database.
+mod basket_checks;
 mod diet_checks;
 mod diner_checks;
 mod equipment_checks;
