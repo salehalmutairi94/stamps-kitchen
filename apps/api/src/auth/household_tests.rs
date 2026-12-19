@@ -6,6 +6,7 @@ mod identity_review;
 mod invitations;
 mod members;
 mod queue;
+mod recipe_api;
 mod recipe_checks;
 mod recovery;
 mod security_checks;
