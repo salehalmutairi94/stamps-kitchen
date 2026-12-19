@@ -124,9 +124,10 @@ SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test
 echo '=== SK-DEV-004H1 email verification integrity ==='
 psql_ci < tests/email_verification_integrity.sql
 # Exercise all seven down scripts in reverse dependency order, then roll back.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261219200000 ]]; then
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261219233000 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261219233000_market.down.sql
         cat migrations/20261219200000_recipe_library.down.sql
         cat migrations/20261219193000_recipe_lifecycle.down.sql
         cat migrations/20261219180000_recipe_api.down.sql
@@ -191,6 +192,14 @@ SK_RECIPE_API_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitc
 echo '=== SK-DEV-008JK recipe library ==='
 cargo test --locked -p sk-api auth::household_tests::recipe_library::library_journey -- --exact --list | grep -F "auth::household_tests::recipe_library::library_journey: test" || exit 1
 SK_RECIPE_API_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_008gh?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::recipe_library::library_journey -- --ignored --exact
+echo '=== SK-DEV-009ABC synthetic retail market ==='
+docker exec "$container_id" createdb -U sk_dev -T template0 stamps_kitchen_009abc
+docker exec "$container_id" pg_dump -U sk_dev -d stamps_kitchen -Fc | docker exec -i "$container_id" pg_restore -U sk_dev -d stamps_kitchen_009abc --exit-on-error --single-transaction
+for sql in tests/market_fixture.sql tests/market_checks.sql; do
+    docker exec -i "$container_id" psql -X -U sk_dev -d stamps_kitchen_009abc -v ON_ERROR_STOP=1 < "$sql"
+done
+cargo test --locked -p sk-api auth::household_tests::market_checks::market_journey -- --exact --list | grep -F "auth::household_tests::market_checks::market_journey: test" || exit 1
+SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::market_checks::market_journey -- --ignored --exact
 echo '=== Isolated reliability clone ==='
 docker exec "$container_id" createdb -U sk_dev -T template0 stamps_kitchen_003e4
 docker exec "$container_id" pg_dump -U sk_dev -d stamps_kitchen -Fc | \

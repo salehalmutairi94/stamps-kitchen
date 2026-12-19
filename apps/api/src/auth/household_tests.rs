@@ -4,6 +4,7 @@ mod diner_checks;
 mod equipment_checks;
 mod identity_review;
 mod invitations;
+mod market_checks;
 mod members;
 mod queue;
 mod recipe_api;
