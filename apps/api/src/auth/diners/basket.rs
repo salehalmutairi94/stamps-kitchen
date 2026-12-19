@@ -242,6 +242,7 @@ struct Pick {
     terms: Uuid,
     product: Uuid,
 }
+pub(super) mod preview;
 async fn quote(
     State(state): State<AppState>,
     Extension(user): Extension<Registered>,
