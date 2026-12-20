@@ -245,6 +245,7 @@ struct Pick {
 pub(super) mod market_coverage;
 pub(in crate::auth) mod planner;
 pub(super) mod preview;
+pub(super) mod price_reports;
 async fn quote(
     State(state): State<AppState>,
     Extension(user): Extension<Registered>,
