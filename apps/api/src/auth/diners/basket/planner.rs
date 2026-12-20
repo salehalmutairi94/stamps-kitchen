@@ -7,12 +7,14 @@ mod defaults;
 mod history;
 pub(in crate::auth) mod jobs;
 mod mixed;
+mod shopping;
 use super::*;
 use sk_nutrition_service::{ServiceError, recipe as engine};
 
 pub(in crate::auth::diners) fn routes() -> Router<AppState> {
     Router::new()
         .merge(history::routes())
+        .merge(shopping::routes())
         .merge(acceptance::routes())
         .merge(jobs::routes())
         .merge(defaults::routes())
