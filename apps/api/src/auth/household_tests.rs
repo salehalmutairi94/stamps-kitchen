@@ -15,6 +15,7 @@ mod market_coverage_checks;
 mod market_lifecycle;
 mod members;
 mod movement_checks;
+mod nutrition_coverage_checks;
 mod pantry_checks;
 mod pantry_review;
 mod planner_checks;
