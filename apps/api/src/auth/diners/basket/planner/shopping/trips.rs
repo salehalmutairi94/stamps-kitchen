@@ -58,7 +58,7 @@ async fn share(
 pub(super) async fn spending(tx: &mut Tx, id: Uuid, doc: &mut Value) -> Result<(), Failure> {
     let raw=sqlx::query_scalar::<_,String>("WITH lines AS (
  SELECT item_position,sum(packages) AS qty,sum(paid_fils) AS paid,sum(coalesce(delivery_fils,0)) AS fee
- FROM household.shopping_purchases WHERE list_id=$1 GROUP BY item_position)
+ FROM household.net_purchases WHERE list_id=$1 GROUP BY item_position)
  SELECT jsonb_build_object('items',coalesce(jsonb_agg(jsonb_build_object('position',item_position,
  'packages',qty,'paid_fils',paid,'delivery_fils',fee) ORDER BY item_position),'[]'::jsonb),
  'actual_fils',coalesce(sum(paid+fee),0))::text FROM lines")
@@ -152,6 +152,7 @@ async fn record(
         }
         return show(tx, h, actor, id).await;
     }
+    settlement::require_open(&mut tx, id).await?;
     if v != data.version {
         return Err(conflict_trip());
     }
@@ -162,7 +163,7 @@ async fn record(
     let store = parse_id(item["store_id"].as_str().ok_or(Failure::Unavailable)?)?;
     let limit = item["packages"].as_i64().ok_or(Failure::Unavailable)?;
     let (qty,paid)=sqlx::query_as::<_,(i64,i64)>("SELECT coalesce(sum(packages) FILTER(WHERE item_position=$2),0)::bigint,
- coalesce(sum(paid_fils+coalesce(delivery_fils,0)),0)::bigint FROM household.shopping_purchases WHERE list_id=$1")
+ coalesce(sum(paid_fils+coalesce(delivery_fils,0)),0)::bigint FROM household.net_purchases WHERE list_id=$1")
  .bind(id).bind(data.position).fetch_one(&mut *tx).await.map_err(db)?;
     if data.packages > limit - qty
         || paid + data.paid_fils + data.delivery_fils.unwrap_or_default() > MAX
