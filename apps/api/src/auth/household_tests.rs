@@ -19,6 +19,7 @@ mod pantry_review;
 mod planner_checks;
 mod planning_review;
 mod preview_checks;
+mod price_review_checks;
 mod queue;
 mod recipe_api;
 mod recipe_checks;
