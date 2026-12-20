@@ -1,8 +1,12 @@
 //! Import only immutable, server-priced sources. Checklist progress is separate from spending.
 use super::*;
+mod swap;
+mod trips;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .merge(trips::routes())
+        .merge(swap::routes())
         .route(
             "/api/v1/households/{id}/shopping-lists",
             get(history_page).post(create_list),
@@ -48,19 +52,15 @@ fn etag(id: Uuid, v: i64) -> String {
     format!(r#""sl1.{id}.{v}""#)
 }
 async fn show(mut tx: Tx, h: Uuid, actor: Uuid, id: Uuid) -> Result<Response, Failure> {
-    let (raw, v) = sqlx::query_as::<_, (String, i64)>(
-        "SELECT (document||jsonb_build_object('id',id,'checked',checked,'created_at',created_at,
- 'plan_id',plan_id,'revision',revision,'job_id',job_id,'version',version))::text,version
- FROM household.shopping_lists WHERE household_id=$1 AND author_id=$2 AND id=$3",
-    )
-    .bind(h)
-    .bind(actor)
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(db)?
-    .ok_or_else(absent)?;
-    let mut response = Json(decode(&raw)?).into_response();
+    let (raw,v)=sqlx::query_as::<_,(String,i64)>("SELECT ((CASE WHEN author_id=$2 THEN document ELSE document-'uncovered_meal_occasions' END)
+ ||jsonb_build_object('shared',shared,'is_author',author_id=$2,'id',id,'checked',checked,'created_at',created_at,
+ 'plan_id',CASE WHEN author_id=$2 THEN plan_id END,'revision',CASE WHEN author_id=$2 THEN revision END,
+ 'job_id',CASE WHEN author_id=$2 THEN job_id END,'version',version))::text,version
+ FROM household.shopping_lists WHERE household_id=$1 AND (author_id=$2 OR shared) AND id=$3")
+ .bind(h).bind(actor).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(absent)?;
+    let mut doc = decode(&raw)?;
+    trips::spending(&mut tx, id, &mut doc).await?;
+    let mut response = Json(doc).into_response();
     response.headers_mut().insert(
         header::ETAG,
         etag(id, v).parse().map_err(|_| Failure::Unavailable)?,
@@ -88,7 +88,7 @@ async fn history_page(
     let mut tx = open(&state.db, &user, h).await?;
     let rows=sqlx::query_scalar::<_,String>("SELECT jsonb_build_object('id',id,'created_at',created_at,
  'total_fils',document->'total_fils','item_count',document->'item_count','checked_count',cardinality(checked))::text
- FROM household.shopping_lists WHERE household_id=$1 AND author_id=$2 AND ($3::uuid IS NULL OR id<$3)
+ FROM household.shopping_lists WHERE household_id=$1 AND (author_id=$2 OR shared) AND ($3::uuid IS NULL OR id<$3)
  ORDER BY id DESC LIMIT 51").bind(h).bind(user.account_id()).bind(cursor).fetch_all(&mut *tx).await.map_err(db)?;
     let items = rows
         .iter()
@@ -118,7 +118,7 @@ async fn update(
     let mut tx = open(&state.db, &user, h).await?;
     let (v, n) = sqlx::query_as::<_, (i64, i32)>(
         "SELECT version,(document->>'item_count')::int FROM household.shopping_lists
- WHERE household_id=$1 AND author_id=$2 AND id=$3 FOR UPDATE",
+ WHERE household_id=$1 AND (author_id=$2 OR shared) AND id=$3 FOR UPDATE",
     )
     .bind(h)
     .bind(actor)
@@ -158,28 +158,7 @@ async fn create_list(
         _ => return Err(Failure::Invalid),
     };
     let actor = user.account_id();
-    let mut tx = state.db.begin().await.map_err(db)?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-    sk_identity::resolve(&mut tx, user.credential())
-        .await
-        .map_err(service::map_error)?
-        .filter(|p| p.account_id == actor)
-        .ok_or(Failure::Denied)?;
-    let role = sqlx::query_scalar::<_, String>(
-        "SELECT role FROM household.memberships WHERE household_id=$1 AND user_id=$2 FOR SHARE",
-    )
-    .bind(h)
-    .bind(actor)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(db)?
-    .ok_or_else(absent)?;
-    if !matches!(role.as_str(), "OWNER" | "EDITOR") {
-        return Err(Failure::Household(StatusCode::FORBIDDEN, "FORBIDDEN"));
-    }
+    let mut tx = consistent(&state, &user, h).await?;
     if let Some(id) = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM household.shopping_lists WHERE household_id=$1 AND author_id=$2
  AND ((plan_id=$3 AND revision=$4) OR job_id=$5)",
@@ -240,4 +219,31 @@ async fn create_list(
  .bind(document.to_string()).fetch_one(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|d|d.code()).as_deref(){
  Some("23505"|"40001")=>changed(),_=>Failure::Unavailable})?;
     show(tx, h, actor, id).await
+}
+
+async fn consistent(state: &AppState, user: &Registered, h: Uuid) -> Result<Tx, Failure> {
+    let actor = user.account_id();
+    let mut tx = state.db.begin().await.map_err(db)?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    sk_identity::resolve(&mut tx, user.credential())
+        .await
+        .map_err(service::map_error)?
+        .filter(|p| p.account_id == actor)
+        .ok_or(Failure::Denied)?;
+    let role = sqlx::query_scalar::<_, String>(
+        "SELECT role FROM household.memberships WHERE household_id=$1 AND user_id=$2 FOR SHARE",
+    )
+    .bind(h)
+    .bind(actor)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db)?
+    .ok_or_else(absent)?;
+    if !matches!(role.as_str(), "OWNER" | "EDITOR") {
+        return Err(Failure::Household(StatusCode::FORBIDDEN, "FORBIDDEN"));
+    }
+    Ok(tx)
 }
