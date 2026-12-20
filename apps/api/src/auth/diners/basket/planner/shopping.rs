@@ -213,6 +213,21 @@ async fn create_list(
     } else if fresh != snapshot {
         return Err(changed());
     }
+    if input.use_pantry
+        && snapshot["basket"]["items"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+    {
+        tx.commit().await.map_err(db)?;
+        return Ok(finish(
+            Json(
+                json!({"status":"NO_PURCHASE_REQUIRED","historical":true,"total_fils":0,
+ "pantry":snapshot["pantry"]}),
+            )
+            .into_response(),
+            Uuid::new_v4().to_string(),
+        ));
+    }
     let optional = input
         .optional_product_id
         .as_deref()
@@ -230,11 +245,14 @@ async fn create_list(
         .as_array()
         .ok_or(Failure::Unavailable)?
         .len();
-    let document = json!({"historical":true,"currency":"KWD","budget_fils":input.budget_fils,
+    let mut document = json!({"historical":true,"currency":"KWD","budget_fils":input.budget_fils,
  "total_fils":basket["total_fils"],"remaining_fils":basket["remaining_fils"],"item_count":count,
  "requirements":snapshot["requirements"],"stores":decode(&grouped)?,
  "coverage":snapshot["kind"].as_str().unwrap_or("FULL"),
  "uncovered_meal_occasions":snapshot["uncovered_meal_occasions"],"optional_reductions":snapshot["optional_reductions"]});
+    if input.use_pantry {
+        document["pantry_mode"] = snapshot["pantry"]["mode"].clone()
+    }
     let id=sqlx::query_scalar::<_,Uuid>("INSERT INTO household.shopping_lists(household_id,author_id,plan_id,revision,job_id,document)
  VALUES($1,$2,$3,$4,$5,$6::text::jsonb) RETURNING id").bind(h).bind(actor).bind(pid).bind(rev).bind(jid)
  .bind(document.to_string()).fetch_one(&mut *tx).await.map_err(|e|match e.as_database_error().and_then(|d|d.code()).as_deref(){

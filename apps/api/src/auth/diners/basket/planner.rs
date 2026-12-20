@@ -5,6 +5,7 @@ mod changes;
 mod coverage;
 mod defaults;
 mod history;
+mod inventory;
 pub(in crate::auth) mod jobs;
 mod mixed;
 mod shopping;
@@ -28,6 +29,8 @@ pub(in crate::auth::diners) fn routes() -> Router<AppState> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct InputPlan {
+    #[serde(default)]
+    use_pantry: bool,
     #[serde(default)]
     mix_packs: bool,
     #[serde(default)]
@@ -515,13 +518,29 @@ async fn compare_plans(
             supported[index] = false;
         }
     }
+    let mut options = if input.use_pantry {
+        let Some(v) =
+            inventory::candidates(tx, h, &menus, slots, &requirements, &supported).await?
+        else {
+            return Ok(limit());
+        };
+        v
+    } else {
+        requirements
+            .into_iter()
+            .enumerate()
+            .filter(|(index, r)| supported[*index] && !r.is_empty())
+            .map(|(index, needs)| inventory::OptionSet {
+                index,
+                needs,
+                report: Value::Null,
+            })
+            .collect::<Vec<_>>()
+    };
     let mut unique = Vec::new();
     let mut indexes = Vec::new();
-    for (required, valid) in requirements.iter_mut().zip(supported) {
-        if !valid || required.is_empty() {
-            indexes.push(Vec::new());
-            continue;
-        }
+    for option in &mut options {
+        let required = &mut option.needs;
         for e in &input.extras {
             required.push(json!({"product":e.product_id,"packs":e.packages}));
         }
@@ -581,9 +600,9 @@ async fn compare_plans(
     let mut capacity = 250_000usize;
     let mut best: Option<(Score, usize, Value)> = None;
     let mut cheapest: Option<(i64, usize, Value)> = None;
-    let mut priced = 0;
+    let mut priced = BTreeSet::new();
     for (i, map) in indexes.iter().enumerate() {
-        if map.is_empty() || map.iter().any(|&j| choices[j].is_empty()) {
+        if map.iter().any(|&j| choices[j].is_empty()) {
             continue;
         }
         let lines: Vec<_> = map.iter().map(|&j| choices[j].clone()).collect();
@@ -602,16 +621,21 @@ async fn compare_plans(
         let Some(cost) = quote["total_fils"].as_i64() else {
             continue;
         };
-        priced += 1;
+        priced.insert(options[i].index);
         if cheapest.as_ref().is_none_or(|(old, _, _)| cost < *old) {
             cheapest = Some((cost, i, quote.clone()));
         }
-        let rank = score(&menus[i], cost, input.budget_fils, input.prefer_variety);
+        let rank = score(
+            &menus[options[i].index],
+            cost,
+            input.budget_fils,
+            input.prefer_variety,
+        );
         if best.as_ref().is_none_or(|(old, _, _)| rank < *old) {
             best = Some((rank, i, quote));
         }
     }
-    let mut result = json!({"status":"NO_PRICED_PLAN","menus_checked":menus.len(),"menus_priced":priced,"preview_only":true});
+    let mut result = json!({"status":"NO_PRICED_PLAN","menus_checked":menus.len(),"menus_priced":priced.len(),"preview_only":true});
     if let Some((_, index, basket)) = best {
         let affordable = basket["status"] == "OK";
         result["status"] = json!(if affordable {
@@ -619,13 +643,19 @@ async fn compare_plans(
         } else {
             "OVER_BUDGET"
         });
-        result["meals"] = json!(schedule(&menus[index], slots));
-        result["requirements"] = json!(requirements[index]);
+        result["meals"] = json!(schedule(&menus[options[index].index], slots));
+        result["requirements"] = json!(options[index].needs);
         result["basket"] = basket;
+        if input.use_pantry {
+            result["pantry"] = options[index].report.clone();
+        }
         if affordable {
             if let Some((_, other, quote)) = cheapest.filter(|(_, j, _)| *j != index) {
-                result["lowest_cost_option"] = json!({"meals":schedule(&menus[other],slots),
- "requirements":requirements[other],"basket":quote});
+                result["lowest_cost_option"] = json!({"meals":schedule(&menus[options[other].index],slots),
+ "requirements":options[other].needs,"basket":quote});
+                if input.use_pantry {
+                    result["lowest_cost_option"]["pantry"] = options[other].report.clone();
+                }
             }
             return Ok(result);
         }
@@ -675,15 +705,18 @@ async fn compare_plans(
             .as_ref()
             .is_none_or(|(old, _, _, _)| cost < *old)
         {
-            let mut demand = requirements[i].clone();
+            let mut demand = options[i].needs.clone();
             demand.remove(skip);
             alternative = Some((cost, i, quote, demand));
         }
     }
     if let Some((_, index, quote, demand)) = alternative {
-        result["alternative"] = json!({"requires_acceptance":true,"meals":schedule(&menus[index],slots),
+        result["alternative"] = json!({"requires_acceptance":true,"meals":schedule(&menus[options[index].index],slots),
  "requirements":demand,"basket":quote,"optional_reductions":[{"product_id":raw,
  "requested_packages":input.extras[pos].packages,"proposed_packages":0}]});
+        if input.use_pantry {
+            result["alternative"]["pantry"] = options[index].report.clone();
+        }
     }
     Ok(result)
 }

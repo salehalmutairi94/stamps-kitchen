@@ -254,6 +254,9 @@ SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kit
 echo '=== SK-DEV-012GHI pantry movements ==='
 cargo test --locked -p sk-api auth::household_tests::movement_checks::movement_journey -- --exact --list | grep -F "auth::household_tests::movement_checks::movement_journey: test" || exit 1
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::movement_checks::movement_journey -- --ignored --exact
+echo '=== SK-DEV-012JKL pantry planning ==='
+cargo test --locked -p sk-api auth::household_tests::inventory_checks::inventory_journey -- --exact --list | grep -F "auth::household_tests::inventory_checks::inventory_journey: test" || exit 1
+SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::inventory_checks::inventory_journey -- --ignored --exact
 cargo test --locked -p sk-api auth::household_tests::basket_checks::basket_journey -- --exact --list | grep -F "auth::household_tests::basket_checks::basket_journey: test" || exit 1
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::basket_checks::basket_journey -- --ignored --exact
 echo '=== Isolated reliability clone ==='
