@@ -71,6 +71,9 @@ pub(super) async fn search(
             } else {
                 continue;
             };
+            if trial.get("pantry").is_some() && alt.get("pantry").is_none() {
+                alt["pantry"] = trial["pantry"].clone();
+            }
             let rank = (
                 alt["optional_reductions"].as_array().map_or(0, Vec::len),
                 alt["basket"]["total_fils"]

@@ -6,6 +6,7 @@ mod diet_checks;
 mod diner_checks;
 mod equipment_checks;
 mod identity_review;
+mod inventory_checks;
 mod invitations;
 mod job_checks;
 mod lot_checks;
