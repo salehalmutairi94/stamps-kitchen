@@ -1,5 +1,6 @@
 //! Household stock is recorded in exact base units. Opening entries have durable receipts.
 use super::*;
+mod lots;
 
 #[derive(Clone, Copy)]
 enum Resource {
@@ -19,7 +20,7 @@ impl Resource {
     }
 }
 pub(super) fn routes() -> Router<AppState> {
-    let mut app = Router::new();
+    let mut app = Router::new().merge(lots::routes());
     for kind in [
         Resource::Food,
         Resource::Supplies,
