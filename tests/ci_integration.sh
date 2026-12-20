@@ -124,9 +124,10 @@ SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test
 echo '=== SK-DEV-004H1 email verification integrity ==='
 psql_ci < tests/email_verification_integrity.sql
 # Exercise all seven down scripts in reverse dependency order, then roll back.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261220180000 ]]; then
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261220210000 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261220210000_shopping_lists.down.sql
         cat migrations/20261220180000_plan_alternatives.down.sql
         cat migrations/20261220160000_planning_jobs.down.sql
         cat migrations/20261220140000_planning_defaults.down.sql
@@ -230,6 +231,9 @@ cargo test --locked -p sk-api auth::diners::basket::performance::pricing_benchma
 cargo test --locked -p sk-api auth::diners::basket::performance::pricing_benchmark -- --ignored --exact --nocapture
 cargo test --locked -p sk-api auth::household_tests::planning_review::planning_review_journey -- --exact --list | grep -F "auth::household_tests::planning_review::planning_review_journey: test" || exit 1
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::planning_review::planning_review_journey -- --ignored --exact
+echo '=== SK-DEV-011ABC shopping lists ==='
+cargo test --locked -p sk-api auth::household_tests::shopping_checks::shopping_journey -- --exact --list | grep -F "auth::household_tests::shopping_checks::shopping_journey: test" || exit 1
+SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::shopping_checks::shopping_journey -- --ignored --exact
 cargo test --locked -p sk-api auth::household_tests::basket_checks::basket_journey -- --exact --list | grep -F "auth::household_tests::basket_checks::basket_journey: test" || exit 1
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::basket_checks::basket_journey -- --ignored --exact
 echo '=== Isolated reliability clone ==='
