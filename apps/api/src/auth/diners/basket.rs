@@ -309,8 +309,17 @@ fn delivery(p: Pick, subtotal: i64) -> i64 {
         p.fee
     }
 }
+#[cfg(test)]
+mod performance;
 impl Search {
     fn visit(&mut self, lines: &[Vec<Pick>], single: bool) -> bool {
+        let floors: Vec<i64> = lines
+            .iter()
+            .map(|line| line.iter().map(|p| p.cost).min().unwrap_or(0))
+            .collect();
+        self.bounded(lines, single, &floors, floors.iter().sum())
+    }
+    fn bounded(&mut self, lines: &[Vec<Pick>], single: bool, floors: &[i64], bound: i64) -> bool {
         if let Some((options, rest)) = lines.split_first() {
             for p in options {
                 self.visited += 1;
@@ -325,8 +334,14 @@ impl Search {
                 {
                     continue;
                 }
+                // Fees can disappear at a waiver threshold. Only item costs give a safe floor.
+                let next = bound - floors[0] + p.cost;
+                // Preserve price ties so a later basket with fewer stores can still win.
+                if self.best.is_some_and(|(total, _)| next > total) {
+                    continue;
+                }
                 self.chosen.push(*p);
-                if !self.visit(rest, single) {
+                if !self.bounded(rest, single, &floors[1..], next) {
                     return false;
                 }
                 self.chosen.pop();
@@ -417,7 +432,7 @@ mod tests {
             "AMOUNT_LIMIT"
         );
         assert_eq!(
-            solve(&vec![vec![a, b]; 18], false, MAX)["status"],
+            solve(&vec![vec![a, pick(2, 500)]; 18], false, MAX)["status"],
             "SEARCH_LIMIT"
         );
     }

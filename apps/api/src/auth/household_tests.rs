@@ -11,6 +11,7 @@ mod job_checks;
 mod market_checks;
 mod members;
 mod planner_checks;
+mod planning_review;
 mod preview_checks;
 mod queue;
 mod recipe_api;
