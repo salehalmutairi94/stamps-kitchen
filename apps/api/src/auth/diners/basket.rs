@@ -242,7 +242,7 @@ struct Pick {
     terms: Uuid,
     product: Uuid,
 }
-pub(super) mod planner;
+pub(in crate::auth) mod planner;
 pub(super) mod preview;
 async fn quote(
     State(state): State<AppState>,

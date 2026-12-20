@@ -6,6 +6,7 @@ mod diner_checks;
 mod equipment_checks;
 mod identity_review;
 mod invitations;
+mod job_checks;
 mod market_checks;
 mod members;
 mod planner_checks;

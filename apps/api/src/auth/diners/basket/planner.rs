@@ -1,13 +1,16 @@
 //! Bounded household plan previews and author-scoped saved revisions.
 mod calendar;
+mod changes;
 mod defaults;
 mod history;
+pub(in crate::auth) mod jobs;
 use super::*;
 use sk_nutrition_service::{ServiceError, recipe as engine};
 
 pub(in crate::auth::diners) fn routes() -> Router<AppState> {
     Router::new()
         .merge(history::routes())
+        .merge(jobs::routes())
         .merge(defaults::routes())
         .route(
             "/api/v1/households/{id}/meal-plan-previews",
@@ -19,6 +22,8 @@ pub(in crate::auth::diners) fn routes() -> Router<AppState> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct InputPlan {
+    #[serde(default)]
+    changes: Option<changes::Changes>,
     #[serde(default)]
     start_date: Option<String>,
     #[serde(default)]
@@ -90,6 +95,9 @@ impl InputPlan {
                 return Err(Failure::Invalid);
             }
         }
+        if let Some(c) = &self.changes {
+            c.validate()?;
+        }
         Ok(diners)
     }
 }
@@ -145,6 +153,7 @@ SELECT k.code,c.id,v.id,m.id,v.title,
  AND food.method_equipment_compatible($3,m.id)
  ORDER BY k.code,c.id,m.id LIMIT 25";
 type Method = (String, Uuid, Uuid, Uuid, String, Vec<String>);
+#[derive(Clone)]
 struct Meal {
     details: Value,
     ingredients: Vec<Value>,
@@ -309,7 +318,30 @@ async fn plan(
         });
         layout.push(variable);
     }
-    let expanded = input.prefer_variety
+    let mut filtered;
+    if let Some(changes) = &input.changes {
+        let work: usize = variables
+            .iter()
+            .flat_map(|group| group.iter())
+            .map(|m| m.ingredients.len())
+            .sum();
+        if work > 8192 {
+            return Ok(limit());
+        }
+        filtered = variables
+            .iter()
+            .map(|group| group.to_vec())
+            .collect::<Vec<_>>();
+        changes
+            .constrain(tx, h, actor, &slots, &layout, &mut filtered)
+            .await?;
+        if filtered.iter().any(Vec::is_empty) {
+            return Ok(json!({"status":"CHANGE_UNAVAILABLE"}));
+        }
+        variables = filtered.iter().map(Vec::as_slice).collect();
+    }
+    let expanded = input.changes.is_some()
+        || input.prefer_variety
         || input.max_per_recipe.is_some()
         || input.optional_product_id.is_some()
         || input.start_date.is_some()
