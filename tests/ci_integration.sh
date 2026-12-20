@@ -124,9 +124,10 @@ SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test
 echo '=== SK-DEV-004H1 email verification integrity ==='
 psql_ci < tests/email_verification_integrity.sql
 # Exercise all seven down scripts in reverse dependency order, then roll back.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261221020000 ]]; then
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261221030000 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261221030000_provider_ingestion.down.sql
         cat migrations/20261221020000_pantry_movements.down.sql
         cat migrations/20261221010000_pantry_lots.down.sql
         cat migrations/20261221000000_pantry_foundation.down.sql
@@ -213,6 +214,8 @@ cargo test --locked -p sk-api auth::household_tests::market_checks::market_journ
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::market_checks::market_journey -- --ignored --exact
 echo '=== SK-DEV-009DEF basket pricing ==='
 docker exec -i "$container_id" psql -X -U sk_dev -d stamps_kitchen_009abc -v ON_ERROR_STOP=1 < tests/basket_checks.sql
+echo '=== SK-DEV-013DEF provider ingestion ==='
+docker exec -i "$container_id" psql -X -U sk_dev -d stamps_kitchen_009abc -v ON_ERROR_STOP=1 < tests/provider_ingestion.sql
 echo '=== SK-DEV-009GHI optional purchase previews ==='
 cargo test --locked -p sk-api auth::household_tests::preview_checks::preview_journey -- --exact --list | grep -F "auth::household_tests::preview_checks::preview_journey: test" || exit 1
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::preview_checks::preview_journey -- --ignored --exact
