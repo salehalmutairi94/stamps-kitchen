@@ -15,6 +15,7 @@ mod recipe_checks;
 mod recipe_library;
 mod recipe_lifecycle;
 mod recovery;
+mod revision_checks;
 mod security_checks;
 mod transfer;
 mod verification;
