@@ -23,6 +23,7 @@ mod revision_checks;
 mod security_checks;
 mod shopping_checks;
 mod transfer;
+mod trip_checks;
 mod verification;
 use super::*;
 use axum::{
