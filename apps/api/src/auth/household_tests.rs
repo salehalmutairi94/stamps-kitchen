@@ -11,6 +11,7 @@ mod job_checks;
 mod lot_checks;
 mod market_checks;
 mod members;
+mod movement_checks;
 mod pantry_checks;
 mod planner_checks;
 mod planning_review;
