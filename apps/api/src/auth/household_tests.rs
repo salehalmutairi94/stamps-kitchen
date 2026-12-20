@@ -10,6 +10,7 @@ mod invitations;
 mod job_checks;
 mod market_checks;
 mod members;
+mod pantry_checks;
 mod planner_checks;
 mod planning_review;
 mod preview_checks;
