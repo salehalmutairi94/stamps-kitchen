@@ -287,4 +287,37 @@ async fn lot_journey() {
     .await
     .unwrap();
     assert_eq!(count, 1);
+    let history = format!("{root}/pantry/{}/movements", opened["id"].as_str().unwrap());
+    let (before, _) = call(&app, "GET", &history, &owner, "", Value::Null, 200).await;
+    assert_eq!(before["audit"]["returned"], "1000");
+    call(
+        &app,
+        "POST",
+        &history,
+        &owner,
+        "movement-before-return",
+        json!({"kind":"CONSUME","quantity":"750","unit_id":unit}),
+        200,
+    )
+    .await;
+    let (latest, _) = call(&app, "GET", &path, &owner, "", Value::Null, 200).await;
+    let last = json!({"version":latest["version"],"kind":"REFUND","purchase_id":food_purchase,"packages":1,"paid_fils":770,"delivery_fils":0});
+    for _ in 0..2 {
+        call(
+            &app,
+            "POST",
+            &events,
+            &owner,
+            "movement-final-refund",
+            last.clone(),
+            200,
+        )
+        .await;
+    }
+    let (audit, _) = call(&app, "GET", &history, &owner, "", Value::Null, 200).await;
+    assert_eq!(audit["audit"]["balanced"], true);
+    assert_eq!(audit["audit"]["ledger_quantity"], "0");
+    assert_eq!(audit["audit"]["returned"], "1250");
+    assert_eq!(audit["items"][0]["unmatched"], "750");
+    assert_eq!(audit["items"].as_array().unwrap().len(), 4);
 }
