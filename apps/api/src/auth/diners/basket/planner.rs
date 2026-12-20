@@ -1,9 +1,10 @@
-//! Bounded, read-only whole-household plan preview.
+//! Bounded household plan previews and author-scoped saved revisions.
+mod history;
 use super::*;
 use sk_nutrition_service::{ServiceError, recipe as engine};
 
 pub(in crate::auth::diners) fn routes() -> Router<AppState> {
-    Router::new().route(
+    Router::new().merge(history::routes()).route(
         "/api/v1/households/{id}/meal-plan-previews",
         axum::routing::post(generate),
     )
@@ -21,6 +22,12 @@ struct InputPlan {
     strategy: String,
     #[serde(default)]
     extras: Vec<Extra>,
+    #[serde(default)]
+    prefer_variety: bool,
+    #[serde(default)]
+    max_per_recipe: Option<usize>,
+    #[serde(default)]
+    optional_product_id: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,6 +64,15 @@ impl InputPlan {
         let mut products = BTreeSet::new();
         for e in &self.extras {
             if !(1..=10000).contains(&e.packages) || !products.insert(parse_id(&e.product_id)?) {
+                return Err(Failure::Invalid);
+            }
+        }
+        if self.max_per_recipe.is_some_and(|n| n == 0 || n > 28) {
+            return Err(Failure::Invalid);
+        }
+        if let Some(id) = &self.optional_product_id {
+            let target = parse_id(id)?;
+            if !products.contains(&target) {
                 return Err(Failure::Invalid);
             }
         }
@@ -186,6 +202,11 @@ async fn plan(
             blocked += 1;
             continue;
         }
+        let likes = result
+            .findings
+            .iter()
+            .filter(|f| matches!(f.policy, engine::Policy::Like))
+            .count();
         let ingredients=result.ingredients.iter().map(|i|json!({"ingredient":i.ingredient_id.to_string(),"unit":i.unit_id.to_string(),"amount":i.quantity})).collect();
         let position = input
             .meal_types
@@ -194,7 +215,7 @@ async fn plan(
             .ok_or(Failure::Unavailable)?;
         groups[position].push(Meal {
             ingredients,
-            details: json!({"meal_type":kind,"recipe_id":recipe.to_string(),
+            details: json!({"likes":likes,"meal_type":kind,"recipe_id":recipe.to_string(),
  "version_id":version.to_string(),"method_id":method.to_string(),"title":title,
  "required_equipment_ids":tools,"servings":result.servings.to_string()}),
         });
@@ -236,10 +257,10 @@ SELECT l.n,l.ingredient,i.base_unit_id,
  LEFT JOIN food.units u ON u.id=l.unit AND u.active LEFT JOIN food.units b ON b.id=i.base_unit_id AND b.active
  GROUP BY l.n,l.ingredient,i.base_unit_id ORDER BY l.n,l.ingredient";
 type Total = (i64, Uuid, Uuid, Option<String>);
-fn menus(groups: &[Vec<Meal>], days: usize) -> Option<Vec<Vec<&Meal>>> {
+fn menus(groups: &[Vec<Meal>], days: usize, bound: usize) -> Option<Vec<Vec<&Meal>>> {
     let slots = groups.iter().cycle().take(groups.len() * days);
     let count = slots.clone().fold(1usize, |n, g| n.saturating_mul(g.len()));
-    if count > 64 {
+    if count > bound {
         return None;
     }
     Some(
@@ -257,15 +278,70 @@ fn menus(groups: &[Vec<Meal>], days: usize) -> Option<Vec<Vec<&Meal>>> {
             .collect(),
     )
 }
+fn frequency(menu: &[&Meal]) -> (usize, usize, u64) {
+    let mut counts = std::collections::BTreeMap::new();
+    let mut likes = 0;
+    for m in menu {
+        *counts
+            .entry(m.details["recipe_id"].as_str().unwrap_or_default())
+            .or_insert(0usize) += 1;
+        likes += m.details["likes"].as_u64().unwrap_or_default();
+    }
+    (
+        counts.values().copied().max().unwrap_or_default(),
+        counts.len(),
+        likes,
+    )
+}
+type Score = (
+    bool,
+    usize,
+    std::cmp::Reverse<usize>,
+    std::cmp::Reverse<u64>,
+    i64,
+);
+fn score(menu: &[&Meal], cost: i64, budget: i64, variety: bool) -> Score {
+    let (peak, distinct, likes) = if variety && cost <= budget {
+        frequency(menu)
+    } else {
+        (0, 0, 0)
+    };
+    (
+        cost > budget,
+        peak,
+        std::cmp::Reverse(distinct),
+        std::cmp::Reverse(likes),
+        cost,
+    )
+}
+fn schedule(menu: &[&Meal], types: usize) -> Vec<Value> {
+    menu.iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let mut line = m.details.clone();
+            line["day"] = json!(i / types + 1);
+            line
+        })
+        .collect()
+}
 async fn compare_plans(
     tx: &mut Tx,
     h: Uuid,
     input: &InputPlan,
     groups: &[Vec<Meal>],
 ) -> Result<Value, Failure> {
-    let Some(menus) = menus(groups, input.days) else {
+    let expanded = input.prefer_variety
+        || input.max_per_recipe.is_some()
+        || input.optional_product_id.is_some();
+    let Some(mut menus) = menus(groups, input.days, if expanded { 256 } else { 64 }) else {
         return Ok(limit());
     };
+    if let Some(cap) = input.max_per_recipe {
+        menus.retain(|menu| frequency(menu).0 <= cap);
+        if menus.is_empty() {
+            return Ok(json!({"status":"REPETITION_LIMIT"}));
+        }
+    }
     let size: usize = menus.iter().flatten().map(|m| m.ingredients.len()).sum();
     if size > 8192 {
         return Ok(limit());
@@ -346,7 +422,8 @@ async fn compare_plans(
         });
     }
     let mut capacity = 250_000usize;
-    let mut best: Option<(i64, usize, Value)> = None;
+    let mut best: Option<(Score, usize, Value)> = None;
+    let mut cheapest: Option<(i64, usize, Value)> = None;
     let mut priced = 0;
     for (i, map) in indexes.iter().enumerate() {
         if map.is_empty() || map.iter().any(|&j| choices[j].is_empty()) {
@@ -369,27 +446,87 @@ async fn compare_plans(
             continue;
         };
         priced += 1;
-        if best.as_ref().is_none_or(|(old, _, _)| cost < *old) {
-            best = Some((cost, i, quote));
+        if cheapest.as_ref().is_none_or(|(old, _, _)| cost < *old) {
+            cheapest = Some((cost, i, quote.clone()));
+        }
+        let rank = score(&menus[i], cost, input.budget_fils, input.prefer_variety);
+        if best.as_ref().is_none_or(|(old, _, _)| rank < *old) {
+            best = Some((rank, i, quote));
         }
     }
-    let Some((_, index, basket)) = best else {
-        return Ok(json!({"status":"NO_PRICED_PLAN","menus_checked":menus.len()}));
+    let mut result = json!({"status":"NO_PRICED_PLAN","menus_checked":menus.len(),"menus_priced":priced,"preview_only":true});
+    if let Some((_, index, basket)) = best {
+        let affordable = basket["status"] == "OK";
+        result["status"] = json!(if affordable {
+            "WITHIN_BUDGET"
+        } else {
+            "OVER_BUDGET"
+        });
+        result["meals"] = json!(schedule(&menus[index], groups.len()));
+        result["requirements"] = json!(requirements[index]);
+        result["basket"] = basket;
+        if affordable {
+            if let Some((_, other, quote)) = cheapest.filter(|(_, j, _)| *j != index) {
+                result["lowest_cost_option"] = json!({"meals":schedule(&menus[other],groups.len()),
+ "requirements":requirements[other],"basket":quote});
+            }
+            return Ok(result);
+        }
+    }
+    // Only after every full menu has been tried. Never omit a meal or an ingredient.
+    let Some(raw) = &input.optional_product_id else {
+        return Ok(result);
     };
-    let meals: Vec<_> = menus[index]
+    let target = parse_id(raw)?;
+    let Some(pos) = input
+        .extras
         .iter()
-        .enumerate()
-        .map(|(i, m)| {
-            let mut line = m.details.clone();
-            line["day"] = json!(i / groups.len() + 1);
-            line
-        })
-        .collect();
-    Ok(
-        json!({"status":if basket["status"]=="OK"{"WITHIN_BUDGET"}else{"OVER_BUDGET"},
- "menus_checked":menus.len(),"menus_priced":priced,"meals":meals,"requirements":requirements[index],
- "basket":basket,"preview_only":true}),
-    )
+        .position(|e| Uuid::parse_str(&e.product_id).ok() == Some(target))
+    else {
+        return Err(Failure::Invalid);
+    };
+    let mut alternative: Option<(i64, usize, Value, Vec<Value>)> = None;
+    for (i, map) in indexes.iter().enumerate() {
+        if map.is_empty() {
+            continue;
+        }
+        let skip = map.len() - input.extras.len() + pos;
+        let mut lines = Vec::new();
+        let mut width = 1usize;
+        for (j, &key) in map.iter().enumerate() {
+            if j == skip {
+                continue;
+            }
+            width = width.saturating_mul(choices[key].len());
+            if width > capacity {
+                return Ok(limit());
+            }
+            capacity -= width;
+            lines.push(choices[key].clone());
+        }
+        let quote = solve(&lines, input.strategy == "SINGLE_STORE", input.budget_fils);
+        if quote["status"] == "SEARCH_LIMIT" {
+            return Ok(limit());
+        }
+        if quote["status"] != "OK" {
+            continue;
+        }
+        let cost = quote["total_fils"].as_i64().ok_or(Failure::Unavailable)?;
+        if alternative
+            .as_ref()
+            .is_none_or(|(old, _, _, _)| cost < *old)
+        {
+            let mut demand = requirements[i].clone();
+            demand.remove(skip);
+            alternative = Some((cost, i, quote, demand));
+        }
+    }
+    if let Some((_, index, quote, demand)) = alternative {
+        result["alternative"] = json!({"requires_acceptance":true,"meals":schedule(&menus[index],groups.len()),
+ "requirements":demand,"basket":quote,"optional_reductions":[{"product_id":raw,
+ "requested_packages":input.extras[pos].packages,"proposed_packages":0}]});
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -402,13 +539,31 @@ mod tests {
         }
     }
     #[test]
+    fn variety_never_overrides_budget() {
+        let a = Meal {
+            details: json!({"recipe_id":"a","likes":2}),
+            ingredients: vec![],
+        };
+        let b = Meal {
+            details: json!({"recipe_id":"b","likes":1}),
+            ingredients: vec![],
+        };
+        let c = Meal {
+            details: json!({"recipe_id":"c","likes":0}),
+            ingredients: vec![],
+        };
+        assert!(score(&[&a, &b], 900, 900, true) < score(&[&a, &a], 525, 900, true));
+        assert!(score(&[&a, &b], 901, 900, true) > score(&[&a, &a], 525, 900, true));
+        assert!(score(&[&a, &b], 880, 900, true) < score(&[&a, &c], 880, 900, true));
+    }
+    #[test]
     fn enumerate_complete_days() {
         let groups = vec![vec![meal(1), meal(2)], vec![meal(3)]];
-        let all = menus(&groups, 2).unwrap();
+        let all = menus(&groups, 2, 64).unwrap();
         assert_eq!(all.len(), 4);
         assert_eq!(all[1][0].details, 2);
         assert_eq!(all[1][2].details, 1);
         assert!(all.iter().all(|m| m.len() == 4));
-        assert!(menus(&groups, 7).is_none());
+        assert!(menus(&groups, 7, 64).is_none());
     }
 }
