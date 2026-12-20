@@ -1,18 +1,32 @@
 //! Bounded household plan previews and author-scoped saved revisions.
+mod calendar;
+mod defaults;
 mod history;
 use super::*;
 use sk_nutrition_service::{ServiceError, recipe as engine};
 
 pub(in crate::auth::diners) fn routes() -> Router<AppState> {
-    Router::new().merge(history::routes()).route(
-        "/api/v1/households/{id}/meal-plan-previews",
-        axum::routing::post(generate),
-    )
+    Router::new()
+        .merge(history::routes())
+        .merge(defaults::routes())
+        .route(
+            "/api/v1/households/{id}/meal-plan-previews",
+            axum::routing::post(generate),
+        )
+        .layer(axum::extract::DefaultBodyLimit::max(524288))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct InputPlan {
+    #[serde(default)]
+    start_date: Option<String>,
+    #[serde(default)]
+    snack_occasions_per_day: Option<usize>,
+    #[serde(default)]
+    occasions: Option<Vec<calendar::Occasion>>,
+    #[serde(default)]
+    repeat_every_days: Option<usize>,
     days: usize,
     meal_types: Vec<String>,
     diner_ids: Vec<String>,
@@ -42,7 +56,7 @@ impl InputPlan {
             .iter()
             .map(|id| parse_id(id))
             .collect::<Result<Vec<_>, _>>()?;
-        if !(1..=7).contains(&self.days)
+        if !(1..=30).contains(&self.days)
             || !(1..=4).contains(&self.meal_types.len())
             || self.meal_types.iter().collect::<BTreeSet<_>>().len() != self.meal_types.len()
             || self
@@ -67,7 +81,7 @@ impl InputPlan {
                 return Err(Failure::Invalid);
             }
         }
-        if self.max_per_recipe.is_some_and(|n| n == 0 || n > 28) {
+        if self.max_per_recipe.is_some_and(|n| n == 0 || n > 180) {
             return Err(Failure::Invalid);
         }
         if let Some(id) = &self.optional_product_id {
@@ -148,6 +162,33 @@ async fn plan(
         "UNKNOWN" => return Ok(json!({"status":"DECLARATION_REVIEW"})),
         _ => return Err(Failure::Invalid),
     };
+    let count = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM household.diners WHERE household_id=$1 AND id=ANY($2::uuid[])",
+    )
+    .bind(h)
+    .bind(&diners[..])
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(db)?;
+    if count != diners.len() as i64 {
+        return Err(Failure::Invalid);
+    }
+    let allergic = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT DISTINCT diner_id FROM household.diet_entries WHERE household_id=$1
+ AND kind='ALLERGEN' AND (diner_id IS NULL OR diner_id=ANY($2::uuid[]))",
+    )
+    .bind(h)
+    .bind(&diners[..])
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?;
+    if !matches!(
+        (declaration, allergic.is_empty()),
+        (engine::Declaration::Declared, false) | (engine::Declaration::NoneDeclared, true)
+    ) {
+        return Ok(json!({"status":"DECLARATION_REVIEW"}));
+    }
+    let slots = calendar::expand(tx, input, diners).await?;
     let methods = sqlx::query_as::<_, Method>(METHODS)
         .bind(&input.meal_types[..])
         .bind(&input.language)
@@ -159,73 +200,97 @@ async fn plan(
     if methods.len() > 24 {
         return Ok(limit());
     }
-    let mut groups: Vec<Vec<Meal>> = input.meal_types.iter().map(|_| Vec::new()).collect();
+    let mut groups: Vec<Vec<Meal>> = Vec::new();
+    let mut keys = std::collections::BTreeMap::new();
+    let mut positions = Vec::new();
+    let mut examined = 0;
     let mut blocked = 0;
     let mut unsupported = 0;
-    for (kind, recipe, version, method, title, tools) in methods {
-        let request = engine::Request {
-            household: h,
-            version,
-            method,
-            diners: diners.clone(),
-            declaration,
-            nutrients: vec!["ENERGY_KCAL".into()],
+    for slot in &slots {
+        let key = (&slot.kind, &slot.party);
+        if let Some(&p) = keys.get(&key) {
+            positions.push(p);
+            continue;
+        }
+        let position = groups.len();
+        keys.insert(key, position);
+        positions.push(position);
+        groups.push(Vec::new());
+        let has_rule = allergic
+            .iter()
+            .any(|who| who.is_none_or(|id| slot.party.contains(&id)));
+        let declaration = if has_rule {
+            engine::Declaration::Declared
+        } else {
+            engine::Declaration::NoneDeclared
         };
-        use engine::Error as E;
-        let result = match engine::evaluate_for_actor(tx, &request, actor).await {
-            Ok(v) => v,
-            Err(
-                E::Database(_)
-                | E::Nutrition(
-                    ServiceError::Database(_)
-                    | ServiceError::Conversion(sk_conversions::ConversionError::Database(_)),
-                ),
-            ) => return Err(Failure::Unavailable),
-            Err(E::InvalidParty) => return Err(Failure::Invalid),
-            Err(E::DeclarationReview) => return Ok(json!({"status":"DECLARATION_REVIEW"})),
-            Err(E::InfantReview) => return Ok(json!({"status":"INFANT_REVIEW"})),
-            Err(E::MissingFactor) => return Ok(json!({"status":"PORTION_REQUIRED"})),
-            Err(E::Blocked(_)) => {
+        for (kind, recipe, version, method, title, tools) in &methods {
+            if kind != &slot.kind {
+                continue;
+            }
+            examined += 1;
+            if examined > 96 {
+                return Ok(limit());
+            }
+            let request = engine::Request {
+                household: h,
+                version: *version,
+                method: *method,
+                diners: slot.party.clone(),
+                declaration,
+                nutrients: vec!["ENERGY_KCAL".into()],
+            };
+            use engine::Error as E;
+            let result = match engine::evaluate_for_actor(tx, &request, actor).await {
+                Ok(v) => v,
+                Err(
+                    E::Database(_)
+                    | E::Nutrition(
+                        ServiceError::Database(_)
+                        | ServiceError::Conversion(sk_conversions::ConversionError::Database(_)),
+                    ),
+                ) => return Err(Failure::Unavailable),
+                Err(E::InvalidParty) => return Err(Failure::Invalid),
+                Err(E::DeclarationReview) => return Ok(json!({"status":"DECLARATION_REVIEW"})),
+                Err(E::InfantReview) => return Ok(json!({"status":"INFANT_REVIEW"})),
+                Err(E::MissingFactor) => return Ok(json!({"status":"PORTION_REQUIRED"})),
+                Err(E::Blocked(_)) => {
+                    blocked += 1;
+                    continue;
+                }
+                Err(_) => {
+                    unsupported += 1;
+                    continue;
+                }
+            };
+            if result
+                .findings
+                .iter()
+                .any(|f| matches!(f.policy, engine::Policy::Avoid))
+            {
                 blocked += 1;
                 continue;
             }
-            Err(_) => {
-                unsupported += 1;
-                continue;
-            }
-        };
-        if result
-            .findings
-            .iter()
-            .any(|f| matches!(f.policy, engine::Policy::Avoid))
-        {
-            blocked += 1;
-            continue;
-        }
-        let likes = result
-            .findings
-            .iter()
-            .filter(|f| matches!(f.policy, engine::Policy::Like))
-            .count();
-        let ingredients=result.ingredients.iter().map(|i|json!({"ingredient":i.ingredient_id.to_string(),"unit":i.unit_id.to_string(),"amount":i.quantity})).collect();
-        let position = input
-            .meal_types
-            .iter()
-            .position(|s| s == &kind)
-            .ok_or(Failure::Unavailable)?;
-        groups[position].push(Meal {
-            ingredients,
-            details: json!({"likes":likes,"meal_type":kind,"recipe_id":recipe.to_string(),
+            let likes = result
+                .findings
+                .iter()
+                .filter(|f| matches!(f.policy, engine::Policy::Like))
+                .count();
+            let ingredients=result.ingredients.iter().map(|i|json!({"ingredient":i.ingredient_id.to_string(),"unit":i.unit_id.to_string(),"amount":i.quantity})).collect();
+
+            groups[position].push(Meal {
+                ingredients,
+                details: json!({"likes":likes,"meal_type":kind,"recipe_id":recipe.to_string(),
  "version_id":version.to_string(),"method_id":method.to_string(),"title":title,
  "required_equipment_ids":tools,"servings":result.servings.to_string()}),
-        });
+            });
+        }
     }
-    let missing_types: Vec<_> = input
-        .meal_types
+    let missing_types: BTreeSet<_> = slots
         .iter()
-        .zip(&groups)
-        .filter(|(_, g)| g.is_empty())
-        .map(|(k, _)| k)
+        .zip(&positions)
+        .filter(|(_, p)| groups[**p].is_empty())
+        .map(|(s, _)| &s.kind)
         .collect();
     if !missing_types.is_empty() {
         return Ok(
@@ -233,7 +298,32 @@ async fn plan(
  "diet_filtered":blocked,"evaluation_skipped":unsupported}),
         );
     }
-    let mut result = compare_plans(tx, h, input, &groups).await?;
+    let mut layout = Vec::new();
+    let mut variables = Vec::new();
+    let mut patterns = std::collections::BTreeMap::new();
+    for (slot, p) in slots.iter().zip(positions) {
+        let cycle = (slot.day - 1) % input.repeat_every_days.unwrap_or(input.days);
+        let variable = *patterns.entry((cycle, p, slot.index)).or_insert_with(|| {
+            variables.push(groups[p].as_slice());
+            variables.len() - 1
+        });
+        layout.push(variable);
+    }
+    let expanded = input.prefer_variety
+        || input.max_per_recipe.is_some()
+        || input.optional_product_id.is_some()
+        || input.start_date.is_some()
+        || input.repeat_every_days.is_some();
+    let Some(options) = menus(&variables, &layout, if expanded { 256 } else { 64 }) else {
+        return Ok(limit());
+    };
+    let mut result = compare_plans(tx, h, input, options, &slots).await?;
+    if let Some(period) = input.repeat_every_days {
+        result["repeat_every_days"] = json!(period);
+    }
+    if input.start_date.is_some() {
+        result["requested_occasions"] = json!(slots.len());
+    }
     result["diet_filtered"] = json!(blocked);
     result["evaluation_skipped"] = json!(unsupported);
     Ok(result)
@@ -257,23 +347,29 @@ SELECT l.n,l.ingredient,i.base_unit_id,
  LEFT JOIN food.units u ON u.id=l.unit AND u.active LEFT JOIN food.units b ON b.id=i.base_unit_id AND b.active
  GROUP BY l.n,l.ingredient,i.base_unit_id ORDER BY l.n,l.ingredient";
 type Total = (i64, Uuid, Uuid, Option<String>);
-fn menus(groups: &[Vec<Meal>], days: usize, bound: usize) -> Option<Vec<Vec<&Meal>>> {
-    let slots = groups.iter().cycle().take(groups.len() * days);
-    let count = slots.clone().fold(1usize, |n, g| n.saturating_mul(g.len()));
+fn menus<'a>(
+    variables: &[&'a [Meal]],
+    layout: &[usize],
+    bound: usize,
+) -> Option<Vec<Vec<&'a Meal>>> {
+    let count = variables
+        .iter()
+        .fold(1usize, |n, g| n.saturating_mul(g.len()));
     if count > bound {
         return None;
     }
     Some(
         (0..count)
             .map(|mut key| {
-                slots
-                    .clone()
-                    .map(|g| {
+                let choices: Vec<_> = variables
+                    .iter()
+                    .map(|&g| {
                         let choice = key % g.len();
                         key /= g.len();
                         &g[choice]
                     })
-                    .collect()
+                    .collect();
+                layout.iter().map(|&i| choices[i]).collect()
             })
             .collect(),
     )
@@ -314,12 +410,20 @@ fn score(menu: &[&Meal], cost: i64, budget: i64, variety: bool) -> Score {
         cost,
     )
 }
-fn schedule(menu: &[&Meal], types: usize) -> Vec<Value> {
+fn schedule(menu: &[&Meal], slots: &[calendar::Slot]) -> Vec<Value> {
     menu.iter()
-        .enumerate()
-        .map(|(i, m)| {
+        .zip(slots)
+        .map(|(m, slot)| {
             let mut line = m.details.clone();
-            line["day"] = json!(i / types + 1);
+            line["day"] = json!(slot.day);
+            if let Some(date) = &slot.date {
+                line["date"] = json!(date);
+                line["diner_ids"] =
+                    json!(slot.party.iter().map(Uuid::to_string).collect::<Vec<_>>());
+            }
+            if slot.date.is_some() || slot.kind == "SNACK" {
+                line["slot_index"] = json!(slot.index);
+            }
             line
         })
         .collect()
@@ -328,14 +432,9 @@ async fn compare_plans(
     tx: &mut Tx,
     h: Uuid,
     input: &InputPlan,
-    groups: &[Vec<Meal>],
+    mut menus: Vec<Vec<&Meal>>,
+    slots: &[calendar::Slot],
 ) -> Result<Value, Failure> {
-    let expanded = input.prefer_variety
-        || input.max_per_recipe.is_some()
-        || input.optional_product_id.is_some();
-    let Some(mut menus) = menus(groups, input.days, if expanded { 256 } else { 64 }) else {
-        return Ok(limit());
-    };
     if let Some(cap) = input.max_per_recipe {
         menus.retain(|menu| frequency(menu).0 <= cap);
         if menus.is_empty() {
@@ -462,12 +561,12 @@ async fn compare_plans(
         } else {
             "OVER_BUDGET"
         });
-        result["meals"] = json!(schedule(&menus[index], groups.len()));
+        result["meals"] = json!(schedule(&menus[index], slots));
         result["requirements"] = json!(requirements[index]);
         result["basket"] = basket;
         if affordable {
             if let Some((_, other, quote)) = cheapest.filter(|(_, j, _)| *j != index) {
-                result["lowest_cost_option"] = json!({"meals":schedule(&menus[other],groups.len()),
+                result["lowest_cost_option"] = json!({"meals":schedule(&menus[other],slots),
  "requirements":requirements[other],"basket":quote});
             }
             return Ok(result);
@@ -522,7 +621,7 @@ async fn compare_plans(
         }
     }
     if let Some((_, index, quote, demand)) = alternative {
-        result["alternative"] = json!({"requires_acceptance":true,"meals":schedule(&menus[index],groups.len()),
+        result["alternative"] = json!({"requires_acceptance":true,"meals":schedule(&menus[index],slots),
  "requirements":demand,"basket":quote,"optional_reductions":[{"product_id":raw,
  "requested_packages":input.extras[pos].packages,"proposed_packages":0}]});
     }
@@ -558,12 +657,16 @@ mod tests {
     }
     #[test]
     fn enumerate_complete_days() {
-        let groups = vec![vec![meal(1), meal(2)], vec![meal(3)]];
-        let all = menus(&groups, 2, 64).unwrap();
+        let first = [meal(1), meal(2)];
+        let second = [meal(3)];
+        let groups = [first.as_slice(), second.as_slice(), first.as_slice()];
+        let all = menus(&groups, &[0, 1, 2, 1], 64).unwrap();
         assert_eq!(all.len(), 4);
         assert_eq!(all[1][0].details, 2);
         assert_eq!(all[1][2].details, 1);
         assert!(all.iter().all(|m| m.len() == 4));
-        assert!(menus(&groups, 7, 64).is_none());
+        let repeated = menus(&groups, &[0, 1, 0, 1], 64).unwrap();
+        assert!(repeated.iter().all(|m| m[0].details == m[2].details));
+        assert!(menus(&[first.as_slice(); 7], &[0, 1, 2, 3, 4, 5, 6], 64).is_none());
     }
 }
