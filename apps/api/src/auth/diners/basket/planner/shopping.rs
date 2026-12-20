@@ -1,11 +1,13 @@
 //! Import only immutable, server-priced sources. Checklist progress is separate from spending.
 use super::*;
+mod settlement;
 mod swap;
 mod trips;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .merge(trips::routes())
+        .merge(settlement::routes())
         .merge(swap::routes())
         .route(
             "/api/v1/households/{id}/shopping-lists",
@@ -59,7 +61,24 @@ async fn show(mut tx: Tx, h: Uuid, actor: Uuid, id: Uuid) -> Result<Response, Fa
  FROM household.shopping_lists WHERE household_id=$1 AND (author_id=$2 OR shared) AND id=$3")
  .bind(h).bind(actor).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(absent)?;
     let mut doc = decode(&raw)?;
-    trips::spending(&mut tx, id, &mut doc).await?;
+    settlement::summarize(&mut tx, id, &mut doc).await?;
+    let closing = sqlx::query_scalar::<_, String>(
+        "SELECT summary::text FROM household.trip_events WHERE list_id=$1 AND kind='COMPLETE'",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db)?;
+    doc["trip_state"] = json!(if closing.is_some() {
+        "COMPLETED"
+    } else {
+        "OPEN"
+    });
+    doc["closing_summary"] = closing
+        .as_deref()
+        .map(decode)
+        .transpose()?
+        .unwrap_or(Value::Null);
     let mut response = Json(doc).into_response();
     response.headers_mut().insert(
         header::ETAG,
@@ -87,7 +106,8 @@ async fn history_page(
     let cursor = page.before.as_deref().map(parse_id).transpose()?;
     let mut tx = open(&state.db, &user, h).await?;
     let rows=sqlx::query_scalar::<_,String>("SELECT jsonb_build_object('id',id,'created_at',created_at,
- 'total_fils',document->'total_fils','item_count',document->'item_count','checked_count',cardinality(checked))::text
+ 'total_fils',document->'total_fils','item_count',document->'item_count','checked_count',cardinality(checked),
+ 'completed',EXISTS(SELECT FROM household.trip_events e WHERE e.list_id=shopping_lists.id AND e.kind='COMPLETE'))::text
  FROM household.shopping_lists WHERE household_id=$1 AND (author_id=$2 OR shared) AND ($3::uuid IS NULL OR id<$3)
  ORDER BY id DESC LIMIT 51").bind(h).bind(user.account_id()).bind(cursor).fetch_all(&mut *tx).await.map_err(db)?;
     let items = rows
@@ -133,6 +153,7 @@ async fn update(
             "PRECONDITION_FAILED",
         ));
     }
+    settlement::require_open(&mut tx, id).await?;
     data.checked.sort_unstable();
     if data.checked.iter().any(|i| !(1..=n).contains(i))
         || data.checked.windows(2).any(|p| p[0] == p[1])

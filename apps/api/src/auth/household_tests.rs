@@ -21,6 +21,7 @@ mod recipe_lifecycle;
 mod recovery;
 mod revision_checks;
 mod security_checks;
+mod settlement_checks;
 mod shopping_checks;
 mod transfer;
 mod trip_checks;
