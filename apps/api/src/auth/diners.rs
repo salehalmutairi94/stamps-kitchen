@@ -12,7 +12,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
 
-mod basket;
+pub(in crate::auth) mod basket;
 mod equipment;
 mod recipes;
 mod restrictions;

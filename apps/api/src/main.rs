@@ -101,7 +101,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(auth::market::routes())
         .merge(auth::equipment_catalogue::routes())
         .merge(auth::diet_lookups::routes())
-        .merge(auth::routes(&host, &state.db))
+        .merge({
+            auth::start_planning_worker(&state.db);
+            auth::routes(&host, &state.db)
+        })
         .with_state(state);
 
     // Combines the host and port into a listening address.

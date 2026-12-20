@@ -2,6 +2,7 @@
 mod delivery;
 pub(crate) mod diet_lookups;
 mod diners;
+pub(crate) use diners::basket::planner::jobs::start_planning_worker;
 pub(crate) mod equipment_catalogue;
 mod guard;
 #[cfg(test)]
