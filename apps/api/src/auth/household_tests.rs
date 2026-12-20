@@ -11,6 +11,7 @@ mod invitations;
 mod job_checks;
 mod lot_checks;
 mod market_checks;
+mod market_coverage_checks;
 mod members;
 mod movement_checks;
 mod pantry_checks;

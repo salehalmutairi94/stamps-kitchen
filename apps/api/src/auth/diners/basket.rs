@@ -242,6 +242,7 @@ struct Pick {
     terms: Uuid,
     product: Uuid,
 }
+pub(super) mod market_coverage;
 pub(in crate::auth) mod planner;
 pub(super) mod preview;
 async fn quote(
