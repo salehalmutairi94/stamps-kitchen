@@ -1,15 +1,19 @@
 //! Bounded household plan previews and author-scoped saved revisions.
+mod acceptance;
 mod calendar;
 mod changes;
+mod coverage;
 mod defaults;
 mod history;
 pub(in crate::auth) mod jobs;
+mod mixed;
 use super::*;
 use sk_nutrition_service::{ServiceError, recipe as engine};
 
 pub(in crate::auth::diners) fn routes() -> Router<AppState> {
     Router::new()
         .merge(history::routes())
+        .merge(acceptance::routes())
         .merge(jobs::routes())
         .merge(defaults::routes())
         .route(
@@ -22,6 +26,10 @@ pub(in crate::auth::diners) fn routes() -> Router<AppState> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct InputPlan {
+    #[serde(default)]
+    mix_packs: bool,
+    #[serde(default)]
+    reducible_meals: Vec<usize>,
     #[serde(default)]
     changes: Option<changes::Changes>,
     #[serde(default)]
@@ -97,6 +105,14 @@ impl InputPlan {
         }
         if let Some(c) = &self.changes {
             c.validate()?;
+        }
+        if self.reducible_meals.len() > 3
+            || self.reducible_meals.iter().collect::<BTreeSet<_>>().len()
+                != self.reducible_meals.len()
+            || (!self.reducible_meals.is_empty()
+                && (self.start_date.is_none() || self.changes.is_some()))
+        {
+            return Err(Failure::Invalid);
         }
         Ok(diners)
     }
@@ -349,7 +365,7 @@ async fn plan(
     let Some(options) = menus(&variables, &layout, if expanded { 256 } else { 64 }) else {
         return Ok(limit());
     };
-    let mut result = compare_plans(tx, h, input, options, &slots).await?;
+    let mut result = coverage::search(tx, h, input, options, &slots).await?;
     if let Some(period) = input.repeat_every_days {
         result["repeat_every_days"] = json!(period);
     }
@@ -528,7 +544,7 @@ async fn compare_plans(
     }
     let count = unique.len();
     let rows = sqlx::query_as::<_, Candidate>(OPTIONS)
-        .bind(Value::Array(unique).to_string())
+        .bind(json!(unique).to_string())
         .bind(input.strategy == "SELECTED_STORES")
         .bind(h)
         .fetch_all(&mut **tx)
@@ -552,6 +568,14 @@ async fn compare_plans(
             product,
         });
     }
+    let pairs = if input.mix_packs {
+        let Some(p) = mixed::load_pairs(tx, &unique, &choices).await? else {
+            return Ok(limit());
+        };
+        p
+    } else {
+        Vec::new()
+    };
     let mut capacity = 250_000usize;
     let mut best: Option<(Score, usize, Value)> = None;
     let mut cheapest: Option<(i64, usize, Value)> = None;
@@ -569,7 +593,7 @@ async fn compare_plans(
             }
             capacity -= width;
         }
-        let quote = solve(&lines, input.strategy == "SINGLE_STORE", input.budget_fils);
+        let quote = mixed::quote(&lines, map, &pairs, input, &mut capacity);
         if quote["status"] == "SEARCH_LIMIT" {
             return Ok(limit());
         }
@@ -623,6 +647,7 @@ async fn compare_plans(
         }
         let skip = map.len() - input.extras.len() + pos;
         let mut lines = Vec::new();
+        let mut kept = Vec::new();
         let mut width = 1usize;
         for (j, &key) in map.iter().enumerate() {
             if j == skip {
@@ -633,9 +658,10 @@ async fn compare_plans(
                 return Ok(limit());
             }
             capacity -= width;
+            kept.push(key);
             lines.push(choices[key].clone());
         }
-        let quote = solve(&lines, input.strategy == "SINGLE_STORE", input.budget_fils);
+        let quote = mixed::quote(&lines, &kept, &pairs, input, &mut capacity);
         if quote["status"] == "SEARCH_LIMIT" {
             return Ok(limit());
         }

@@ -7,6 +7,7 @@ pub(super) struct Occasion {
     slot_index: usize,
     diner_ids: Vec<String>,
 }
+#[derive(Clone)]
 pub(super) struct Slot {
     pub day: usize,
     pub date: Option<String>,

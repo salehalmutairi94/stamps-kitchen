@@ -26,14 +26,14 @@ fn response(code: StatusCode, doc: Value) -> Response {
 fn unknown() -> Failure {
     Failure::Household(StatusCode::NOT_FOUND, "JOB_NOT_FOUND")
 }
-fn key(headers: &HeaderMap) -> Result<&str, Failure> {
+pub(super) fn key(headers: &HeaderMap) -> Result<&str, Failure> {
     let k = single(headers, "idempotency-key")?.ok_or_else(bad)?;
     if !(16..=128).contains(&k.len()) || k.trim() != k {
         return Err(bad());
     }
     Ok(k)
 }
-async fn describe(
+pub(super) async fn describe(
     mut tx: Tx,
     h: Uuid,
     actor: Uuid,
@@ -116,8 +116,8 @@ async fn submit(
     .map_err(db)?;
     describe(tx, h, actor, id, StatusCode::ACCEPTED).await
 }
-type JobPath = Result<Path<(String, String)>, PathRejection>;
-fn ids(path: JobPath) -> Result<(Uuid, Uuid), Failure> {
+pub(super) type JobPath = Result<Path<(String, String)>, PathRejection>;
+pub(super) fn ids(path: JobPath) -> Result<(Uuid, Uuid), Failure> {
     let Path((h, j)) = path.map_err(|_| bad())?;
     Ok((parse_id(&h)?, parse_id(&j)?))
 }
