@@ -86,8 +86,21 @@ WITH period AS (
  coalesce(-sum(delta) FILTER(WHERE kind='REFUND'),0) AS refunds,
  coalesce(sum(goods),0) AS goods_net,coalesce(sum(delivery),0) AS delivery_net,
  coalesce(sum(delta),0) AS net FROM ledger
+), guide AS (
+ -- Today's recorded spending is already included in the monthly net.
+ SELECT today, last_day, last_day - today + 1 AS days_left,
+        greatest($5::bigint - totals.net, 0) AS available
+ FROM comparison_dates CROSS JOIN totals
+ WHERE today BETWEEN first_day AND last_day
 )
 SELECT jsonb_build_object('year',$3,'month',$4,'time_zone','Asia/Kuwait','currency','KWD',
+ 'daily_guide',(SELECT jsonb_build_object(
+   'as_of_date',to_char(today,'YYYY-MM-DD'),
+   'end_date',to_char(last_day,'YYYY-MM-DD'),
+   'days_left',days_left,
+   'available_fils',available::text,
+   'per_day_fils',div(available,days_left)::text,
+   'remainder_fils',mod(available,days_left)::text) FROM guide),
  'matched_period',(SELECT jsonb_build_object(
    'day_count',n,
    'start_date',to_char(first_day,'YYYY-MM-DD'),
