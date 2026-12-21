@@ -124,9 +124,10 @@ SK_HOUSEHOLD_TEST_URL="${DATABASE_URL:?Disposable database required}" cargo test
 echo '=== SK-DEV-004H1 email verification integrity ==='
 psql_ci < tests/email_verification_integrity.sql
 # Exercise all seven down scripts in reverse dependency order, then roll back.
-if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261221050000 ]]; then
+if [[ "$(psql_ci -Atc 'SELECT max(version) FROM _sqlx_migrations')" == 20261221120000 ]]; then
     {
         echo 'BEGIN;'
+        cat migrations/20261221120000_cooking_yields.down.sql
         cat migrations/20261221050000_market_review.down.sql
         cat migrations/20261221040000_feed_scheduler.down.sql
         cat migrations/20261221030000_provider_ingestion.down.sql
@@ -277,6 +278,8 @@ SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kit
 echo '=== SK-DEV-013MNO market lifecycle ==='
 cargo test --locked -p sk-api auth::household_tests::market_lifecycle::market_journey_review -- --exact --list | grep -F "auth::household_tests::market_lifecycle::market_journey_review: test" || exit 1
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::market_lifecycle::market_journey_review -- --ignored --exact
+echo '=== SK-DEV-014GHI cooking yields ==='
+docker exec -i "$container_id" psql -X -U sk_dev -d stamps_kitchen_009abc -v ON_ERROR_STOP=1 < tests/cooking_yields.sql
 echo '=== SK-DEV-014DEF nutrition expansion ==='
 python3 -B tests/nutrition_extractor.py
 {
