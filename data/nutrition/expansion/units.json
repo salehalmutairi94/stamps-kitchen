@@ -1,0 +1,138 @@
+{
+  "ENERGY_KCAL": [
+    "1008",
+    "KCAL"
+  ],
+  "ENERGY_KJ": [
+    "1062",
+    "KJ"
+  ],
+  "PROTEIN": [
+    "1003",
+    "G"
+  ],
+  "CARBOHYDRATE": [
+    "1005",
+    "G"
+  ],
+  "FAT": [
+    "1004",
+    "G"
+  ],
+  "SATURATED_FAT": [
+    "1258",
+    "G"
+  ],
+  "MONOUNSATURATED_FAT": [
+    "1292",
+    "G"
+  ],
+  "POLYUNSATURATED_FAT": [
+    "1293",
+    "G"
+  ],
+  "TRANS_FAT": [
+    "1257",
+    "G"
+  ],
+  "FIBRE": [
+    "1079",
+    "G"
+  ],
+  "TOTAL_SUGAR": [
+    "2000",
+    "G"
+  ],
+  "SODIUM": [
+    "1093",
+    "MG"
+  ],
+  "POTASSIUM": [
+    "1092",
+    "MG"
+  ],
+  "CALCIUM": [
+    "1087",
+    "MG"
+  ],
+  "IRON": [
+    "1089",
+    "MG"
+  ],
+  "MAGNESIUM": [
+    "1090",
+    "MG"
+  ],
+  "PHOSPHORUS": [
+    "1091",
+    "MG"
+  ],
+  "ZINC": [
+    "1095",
+    "MG"
+  ],
+  "SELENIUM": [
+    "1103",
+    "UG"
+  ],
+  "VITAMIN_A_RAE": [
+    "1106",
+    "UG"
+  ],
+  "VITAMIN_C": [
+    "1162",
+    "MG"
+  ],
+  "VITAMIN_D": [
+    "1114",
+    "UG"
+  ],
+  "VITAMIN_E_ALPHA": [
+    "1109",
+    "MG"
+  ],
+  "VITAMIN_K": [
+    "1185",
+    "UG"
+  ],
+  "VITAMIN_B1": [
+    "1165",
+    "MG"
+  ],
+  "VITAMIN_B2": [
+    "1166",
+    "MG"
+  ],
+  "VITAMIN_B3": [
+    "1167",
+    "MG"
+  ],
+  "VITAMIN_B5": [
+    "1170",
+    "MG"
+  ],
+  "VITAMIN_B6": [
+    "1175",
+    "MG"
+  ],
+  "VITAMIN_B7": [
+    "1176",
+    "UG"
+  ],
+  "FOLATE_DFE": [
+    "1190",
+    "UG"
+  ],
+  "VITAMIN_B12": [
+    "1178",
+    "UG"
+  ],
+  "CHOLESTEROL": [
+    "1253",
+    "MG"
+  ],
+  "WATER": [
+    "1051",
+    "G"
+  ]
+}
