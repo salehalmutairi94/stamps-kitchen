@@ -232,4 +232,46 @@ async fn movement_journey() {
         Some("23514")
     );
     tx.rollback().await.unwrap();
+    let report_path = format!("{ROOT}/{h}/monthly-food-waste");
+    let periods = sqlx::query_as::<_, (i32, i32)>(
+        "SELECT DISTINCT extract(year FROM local_day)::int, extract(month FROM local_day)::int
+         FROM (SELECT recorded_at AT TIME ZONE 'Asia/Kuwait' AS local_day
+               FROM household.pantry_movements WHERE household_id=$1) AS dates",
+    )
+    .bind(Uuid::parse_str(h).unwrap())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let mut counts = 0_u64;
+    let mut losses = Vec::new();
+    for (year, month) in periods {
+        let request = json!({"year":year,"month":month});
+        call(&app, "POST", &report_path, &other, "", request.clone(), 404).await;
+        let (report, _) = call(&app, "POST", &report_path, &owner, "", request, 200).await;
+        for row in report["units"].as_array().unwrap() {
+            assert_eq!(row["unit"], "G");
+            counts += row["entry_count"].as_u64().unwrap();
+            if row["wasted"] != "0" {
+                assert_eq!(row["wasted"], "24.999");
+                losses.push("waste");
+            }
+            if row["spoiled"] != "0" {
+                assert_eq!(row["spoiled"], "1000");
+                losses.push("spoilage");
+            }
+        }
+    }
+    assert_eq!(counts, 3);
+    losses.sort_unstable();
+    assert_eq!(losses, ["spoilage", "waste"]);
+    call(
+        &app,
+        "POST",
+        &report_path,
+        &owner,
+        "",
+        json!({"year":2026,"month":13}),
+        422,
+    )
+    .await;
 }
