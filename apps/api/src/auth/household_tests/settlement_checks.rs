@@ -335,4 +335,41 @@ async fn settlement_journey() {
     )
     .await;
     assert_eq!(result["closing_summary"]["outstanding"][0]["packages"], 2);
+
+    let monthly = format!("{ROOT}/{h}/monthly-spending");
+    let periods = sqlx::query_as::<_, (i32, i32)>(
+        "SELECT DISTINCT extract(year FROM d)::integer,extract(month FROM d)::integer FROM
+ (SELECT p.recorded_at AT TIME ZONE 'Asia/Kuwait' d FROM household.shopping_purchases p
+ JOIN household.shopping_lists l ON l.id=p.list_id WHERE l.household_id=$1
+ UNION ALL SELECT e.recorded_at AT TIME ZONE 'Asia/Kuwait' FROM household.trip_events e
+ JOIN household.shopping_lists l ON l.id=e.list_id WHERE l.household_id=$1) dates",
+    )
+    .bind(household)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let mut mine = 0_i64;
+    let mut visible = 0_i64;
+    for (year, month) in periods {
+        let period = json!({"year":year,"month":month,"budget_fils":1000});
+        let (own, _) = call(&app, "POST", &monthly, &owner, "", period.clone(), 200).await;
+        let (shared_report, _) = call(&app, "POST", &monthly, &other, "", period, 200).await;
+        mine += own["net_fils"].as_str().unwrap().parse::<i64>().unwrap();
+        visible += shared_report["net_fils"]
+            .as_str()
+            .unwrap()
+            .parse::<i64>()
+            .unwrap();
+    }
+    assert_eq!((mine, visible), (1275, 850));
+    call(
+        &app,
+        "POST",
+        &monthly,
+        &owner,
+        "",
+        json!({"year":2026,"month":13,"budget_fils":1000}),
+        422,
+    )
+    .await;
 }
