@@ -289,6 +289,9 @@ python3 -B tests/nutrition_extractor.py
 echo '=== SK-DEV-014ABC nutrition coverage ==='
 cargo test --locked -p sk-api auth::household_tests::nutrition_coverage_checks::nutrition_coverage_journey -- --exact --list | grep -F "auth::household_tests::nutrition_coverage_checks::nutrition_coverage_journey: test" || exit 1
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::nutrition_coverage_checks::nutrition_coverage_journey -- --ignored --exact
+echo '=== SK-DEV-014JKL cooking preview ==='
+cargo test --locked -p sk-api auth::household_tests::cooking_checks::cooking_journey -- --exact --list | grep -F "auth::household_tests::cooking_checks::cooking_journey: test" || exit 1
+SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::cooking_checks::cooking_journey -- --ignored --exact
 cargo test --locked -p sk-api auth::household_tests::basket_checks::basket_journey -- --exact --list | grep -F "auth::household_tests::basket_checks::basket_journey: test" || exit 1
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::basket_checks::basket_journey -- --ignored --exact
 echo '=== Isolated reliability clone ==='
