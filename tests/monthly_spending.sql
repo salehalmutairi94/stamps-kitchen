@@ -67,3 +67,36 @@ BEGIN
  THEN RAISE EXCEPTION 'Calendar clipping failed'; END IF;
  RAISE NOTICE '015DEF weekly checks passed';
 END $$;
+
+DO $$
+DECLARE
+ h uuid:=uuidv7(); a uuid:=uuidv7(); editor uuid:=uuidv7();
+ l uuid:=uuidv7(); p uuid:=uuidv7(); r jsonb; prior jsonb;
+BEGIN
+ INSERT INTO pg_temp.shopping_lists VALUES(l,h,a,false);
+ INSERT INTO pg_temp.shopping_purchases VALUES
+ (p,l,1000,100,'2026-11-30 20:59:59+00'),
+ (uuidv7(),l,400,50,'2026-12-31 21:00:00+00'),
+ (uuidv7(),l,900,0,'2027-01-31 21:00:00+00');
+ INSERT INTO pg_temp.trip_events VALUES
+ (p,l,2,'CORRECTION',900,100,'2026-11-30 21:00:00+00'),
+ (p,l,3,'REFUND',800,0,'2026-12-31 20:59:59+00');
+ r:=pg_temp.report(h,a,2027,1,450)::jsonb;
+ prior:=pg_temp.report(h,a,2026,12,0)::jsonb;
+ IF r IS NULL OR NOT (r @> '{"net_fils":"450","balance_fils":"0","entry_count":1,"first_over_budget_date":null,
+ "previous_month":{"year":2026,"month":12,"entry_count":2,"net_fils":"-300","goods_net_fils":"-200","delivery_net_fils":"-100","change_fils":"750"}}')
+ OR r#>>'{previous_month,net_fils}' IS DISTINCT FROM prior->>'net_fils'
+ OR r#>>'{weeks,-1,cumulative_net_fils}' IS DISTINCT FROM '450'
+ THEN RAISE EXCEPTION 'January comparison failed %',r; END IF;
+ r:=pg_temp.report(h,editor,2027,1,0)::jsonb;
+ IF r IS NULL OR NOT (r @> '{"entry_count":0,"previous_month":{"entry_count":0,"net_fils":"0","change_fils":"0"}}')
+ THEN RAISE EXCEPTION 'Private comparison leaked %',r; END IF;
+ UPDATE pg_temp.shopping_lists SET shared=true WHERE id=l;
+ r:=pg_temp.report(h,editor,2026,12,0)::jsonb;
+ IF r IS DISTINCT FROM prior OR NOT (r @> '{"previous_month":{"net_fils":"1100","change_fils":"-1400"}}')
+ THEN RAISE EXCEPTION 'Shared comparison failed %',r; END IF;
+ IF pg_temp.report(h,a,1,1,0)::jsonb->'previous_month' IS DISTINCT FROM 'null'::jsonb
+ OR pg_temp.report(h,a,2024,3,0)::jsonb#>>'{previous_month,month}' IS DISTINCT FROM '2'
+ THEN RAISE EXCEPTION 'Calendar range failed'; END IF;
+ RAISE NOTICE '015GHI comparison checks passed';
+END $$;

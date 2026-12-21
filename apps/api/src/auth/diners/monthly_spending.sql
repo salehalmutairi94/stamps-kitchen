@@ -2,14 +2,16 @@
 WITH period AS (
  SELECT make_date($3,$4,1)::timestamp AS start_local
 ), bounds AS (
- SELECT start_local AT TIME ZONE 'Asia/Kuwait' AS lo,
+ SELECT (CASE WHEN $3=1 AND $4=1 THEN start_local ELSE start_local - interval '1 month' END)
+        AT TIME ZONE 'Asia/Kuwait' AS scan_lo,
+ start_local AT TIME ZONE 'Asia/Kuwait' AS lo,
  (start_local + interval '1 month') AT TIME ZONE 'Asia/Kuwait' AS hi FROM period
 ), visible AS (
  SELECT id FROM household.shopping_lists WHERE household_id=$1 AND (author_id=$2 OR shared)
 ), activity AS (
  SELECT p.list_id,p.recorded_at,'PURCHASE' AS kind,p.paid_fils AS goods,coalesce(p.delivery_fils,0) AS delivery
  FROM visible l JOIN household.shopping_purchases p ON p.list_id=l.id
- CROSS JOIN bounds b WHERE p.recorded_at>=b.lo AND p.recorded_at<b.hi
+ CROSS JOIN bounds b WHERE p.recorded_at>=b.scan_lo AND p.recorded_at<b.hi
  UNION ALL
  -- Adjustment rows store resulting balances. Look back across the period boundary.
  SELECT e.list_id,e.recorded_at,e.kind,e.paid_fils-coalesce(prev.paid_fils,p.paid_fils),
@@ -21,9 +23,16 @@ WITH period AS (
  WHERE x.purchase_id=e.purchase_id AND x.list_id=e.list_id AND x.list_version<e.list_version
  ORDER BY x.list_version DESC LIMIT 1
  ) prev ON true
- CROSS JOIN bounds b WHERE e.kind IN ('CORRECTION','REFUND') AND e.recorded_at>=b.lo AND e.recorded_at<b.hi
-), ledger AS (
+ CROSS JOIN bounds b WHERE e.kind IN ('CORRECTION','REFUND') AND e.recorded_at>=b.scan_lo AND e.recorded_at<b.hi
+), two_months AS (
  SELECT *,goods::numeric+delivery AS delta,(recorded_at AT TIME ZONE 'Asia/Kuwait')::date AS day FROM activity
+), previous_totals AS (
+ SELECT count(*) AS entries, coalesce(sum(delta),0) AS net,
+        coalesce(sum(goods),0) AS goods_net, coalesce(sum(delivery),0) AS delivery_net
+ FROM two_months CROSS JOIN bounds WHERE recorded_at < lo
+), ledger AS (
+ -- Keep all existing budget and weekly calculations within the requested month.
+ SELECT m.* FROM two_months m CROSS JOIN bounds WHERE recorded_at >= lo
 ), daily AS (
  SELECT day,sum(delta) AS net FROM ledger GROUP BY day
 ), calendar AS (
@@ -59,6 +68,15 @@ WITH period AS (
  coalesce(sum(delta),0) AS net FROM ledger
 )
 SELECT jsonb_build_object('year',$3,'month',$4,'time_zone','Asia/Kuwait','currency','KWD',
+ 'previous_month',CASE WHEN $3=1 AND $4=1 THEN NULL ELSE (
+   SELECT jsonb_build_object(
+     'year',CASE WHEN $4=1 THEN $3-1 ELSE $3 END,
+     'month',CASE WHEN $4=1 THEN 12 ELSE $4-1 END,
+     'entry_count',p.entries,'net_fils',p.net::text,
+     'goods_net_fils',p.goods_net::text,'delivery_net_fils',p.delivery_net::text,
+     'change_fils',(totals.net-p.net)::text)
+   FROM previous_totals p
+ ) END,
  'scope','OWN_AND_SHARED','active_lists',lists,'entry_count',entries,
  'budget_fils',$5::bigint::text,'gross_fils',gross::text,'correction_delta_fils',corrections::text,
  'refund_fils',refunds::text,'goods_net_fils',goods_net::text,'delivery_net_fils',delivery_net::text,
