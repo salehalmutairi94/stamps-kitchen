@@ -2,6 +2,7 @@
 mod alternative_checks;
 mod basket_checks;
 mod calendar_checks;
+mod cooking_checks;
 mod diet_checks;
 mod diner_checks;
 mod equipment_checks;
