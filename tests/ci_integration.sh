@@ -277,6 +277,12 @@ SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kit
 echo '=== SK-DEV-013MNO market lifecycle ==='
 cargo test --locked -p sk-api auth::household_tests::market_lifecycle::market_journey_review -- --exact --list | grep -F "auth::household_tests::market_lifecycle::market_journey_review: test" || exit 1
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::market_lifecycle::market_journey_review -- --ignored --exact
+echo '=== SK-DEV-014DEF nutrition expansion ==='
+python3 -B tests/nutrition_extractor.py
+{
+    echo 'BEGIN;'
+    cat data/nutrition/expansion/import.sql tests/nutrition_expansion.sql
+} | docker exec -i "$container_id" psql -X -U sk_dev -d stamps_kitchen_009abc -v ON_ERROR_STOP=1
 echo '=== SK-DEV-014ABC nutrition coverage ==='
 cargo test --locked -p sk-api auth::household_tests::nutrition_coverage_checks::nutrition_coverage_journey -- --exact --list | grep -F "auth::household_tests::nutrition_coverage_checks::nutrition_coverage_journey: test" || exit 1
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::nutrition_coverage_checks::nutrition_coverage_journey -- --ignored --exact
