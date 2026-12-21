@@ -100,3 +100,51 @@ BEGIN
  THEN RAISE EXCEPTION 'Calendar range failed'; END IF;
  RAISE NOTICE '015GHI comparison checks passed';
 END $$;
+
+DO $$
+DECLARE
+ h uuid:=uuidv7(); a uuid:=uuidv7(); editor uuid:=uuidv7();
+ l uuid:=uuidv7(); p uuid:=uuidv7(); r jsonb; v jsonb;
+ today_kw date:=(statement_timestamp() AT TIME ZONE 'Asia/Kuwait')::date;
+ first_kw date:=date_trunc('month',today_kw::timestamp)::date;
+ n int:=least(today_kw-first_kw,first_kw-(first_kw-interval '1 month')::date);
+BEGIN
+ INSERT INTO pg_temp.shopping_lists VALUES(l,h,a,false);
+ INSERT INTO pg_temp.shopping_purchases VALUES
+ (p,l,900,100,'2024-02-29 20:59:59+00'),
+ (uuidv7(),l,400,50,'2024-02-29 21:00:00+00'),
+ (uuidv7(),l,800,0,'2024-03-29 21:00:00+00');
+ INSERT INTO pg_temp.trip_events VALUES
+ (p,l,3,'REFUND',800,0,'2024-03-29 20:59:59+00');
+ r:=pg_temp.report(h,a,2024,3,1000)::jsonb;
+ IF r IS NULL OR NOT (r @> '{"net_fils":"1050","previous_month":{"change_fils":"50"},
+ "matched_period":{"day_count":29,"start_date":"2024-03-01","end_date":"2024-03-29",
+ "previous_start_date":"2024-02-01","previous_end_date":"2024-02-29",
+ "entry_count":2,"previous_entry_count":1,"net_fils":"250","previous_net_fils":"1000","change_fils":"-750"}}')
+ THEN RAISE EXCEPTION 'Leap month or full comparison failed %',r; END IF;
+ v:=pg_temp.report(h,editor,2024,3,0)::jsonb->'matched_period';
+ IF v IS NULL OR NOT (v @> '{"entry_count":0,"previous_entry_count":0,"net_fils":"0","previous_net_fils":"0","change_fils":"0"}')
+ THEN RAISE EXCEPTION 'Private activity leaked %',v; END IF;
+ UPDATE pg_temp.shopping_lists SET shared=true WHERE id=l;
+ IF pg_temp.report(h,editor,2024,3,0)::jsonb->'matched_period' IS DISTINCT FROM r->'matched_period'
+ OR pg_temp.report(h,a,2023,2,0)::jsonb#>>'{matched_period,previous_end_date}' IS DISTINCT FROM '2023-01-28'
+ OR pg_temp.report(h,a,2024,1,0)::jsonb#>>'{matched_period,previous_start_date}' IS DISTINCT FROM '2023-12-01'
+ OR pg_temp.report(h,a,1,1,0)::jsonb->'matched_period' IS DISTINCT FROM 'null'::jsonb
+ OR pg_temp.report(h,a,9999,12,0)::jsonb->'matched_period' IS DISTINCT FROM 'null'::jsonb
+ THEN RAISE EXCEPTION 'Calendar or sharing failure'; END IF;
+ h:=uuidv7(); l:=uuidv7();
+ INSERT INTO pg_temp.shopping_lists VALUES(l,h,a,false);
+ INSERT INTO pg_temp.shopping_purchases VALUES
+ (uuidv7(),l,900,0,today_kw::timestamp AT TIME ZONE 'Asia/Kuwait');
+ IF n > 0 THEN
+   INSERT INTO pg_temp.shopping_purchases VALUES
+   (uuidv7(),l,123,0,first_kw::timestamp AT TIME ZONE 'Asia/Kuwait');
+ END IF;
+ r:=pg_temp.report(h,a,extract(year FROM today_kw)::int,extract(month FROM today_kw)::int,0)::jsonb;
+ v:=r->'matched_period';
+ IF (n=0 AND v IS DISTINCT FROM 'null'::jsonb)
+ OR (n>0 AND (v->>'day_count' IS DISTINCT FROM n::text OR v->>'net_fils' IS DISTINCT FROM '123'
+ OR r->>'net_fils' IS DISTINCT FROM '1023'))
+ THEN RAISE EXCEPTION 'Current day exclusion failed %',r; END IF;
+ RAISE NOTICE '015JKL matched period checks passed';
+END $$;

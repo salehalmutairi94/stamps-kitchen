@@ -39,6 +39,26 @@ WITH period AS (
  SELECT start_local::date AS first_day,
         (start_local + interval '1 month')::date - 1 AS last_day
  FROM period
+), comparison_dates AS (
+ SELECT first_day, (first_day - interval '1 month')::date AS prior_start,
+        last_day, (statement_timestamp() AT TIME ZONE 'Asia/Kuwait')::date AS today
+ FROM calendar
+ WHERE first_day > date '0001-01-01'
+), matched_window AS (
+ -- Compare only complete calendar days present in both months.
+ SELECT first_day, prior_start,
+        least(today - first_day, last_day - first_day + 1, first_day - prior_start) AS n
+ FROM comparison_dates WHERE today > first_day
+), matched AS (
+ SELECT w.first_day, w.prior_start, w.n,
+        count(m.day) FILTER (WHERE m.day >= w.first_day) AS entries,
+        count(m.day) FILTER (WHERE m.day < w.first_day) AS prior_entries,
+        coalesce(sum(m.delta) FILTER (WHERE m.day >= w.first_day),0) AS current_net,
+        coalesce(sum(m.delta) FILTER (WHERE m.day < w.first_day),0) AS prior_net
+ FROM matched_window w LEFT JOIN two_months m
+   ON (m.day >= w.first_day AND m.day < w.first_day + w.n)
+   OR (m.day >= w.prior_start AND m.day < w.prior_start + w.n)
+ GROUP BY w.first_day,w.prior_start,w.n
 ), running AS (
  -- Inactive dates do not change the closing balance.
  SELECT day, net, sum(net) OVER (ORDER BY day) AS spent
@@ -68,6 +88,15 @@ WITH period AS (
  coalesce(sum(delta),0) AS net FROM ledger
 )
 SELECT jsonb_build_object('year',$3,'month',$4,'time_zone','Asia/Kuwait','currency','KWD',
+ 'matched_period',(SELECT jsonb_build_object(
+   'day_count',n,
+   'start_date',to_char(first_day,'YYYY-MM-DD'),
+   'end_date',to_char(first_day+n-1,'YYYY-MM-DD'),
+   'previous_start_date',to_char(prior_start,'YYYY-MM-DD'),
+   'previous_end_date',to_char(prior_start+n-1,'YYYY-MM-DD'),
+   'entry_count',entries,'previous_entry_count',prior_entries,
+   'net_fils',current_net::text,'previous_net_fils',prior_net::text,
+   'change_fils',(current_net-prior_net)::text) FROM matched),
  'previous_month',CASE WHEN $3=1 AND $4=1 THEN NULL ELSE (
    SELECT jsonb_build_object(
      'year',CASE WHEN $4=1 THEN $3-1 ELSE $3 END,
