@@ -31,3 +31,39 @@ BEGIN
  IF r IS NULL OR NOT (r @> '{"net_fils":"0","days":[],"active_lists":0,"entry_count":0}') THEN RAISE EXCEPTION 'Revocation %',r; END IF;
  RAISE NOTICE '015ABC monthly report passed';
 END $$;
+
+DO $$
+DECLARE
+ h uuid:=uuidv7(); a uuid:=uuidv7(); editor uuid:=uuidv7();
+ l uuid:=uuidv7(); p uuid:=uuidv7(); r jsonb; w jsonb;
+BEGIN
+ -- May 2026 spans six calendar weeks. The last Sunday reverses the overage.
+ INSERT INTO pg_temp.shopping_lists VALUES(l,h,a,false);
+ INSERT INTO pg_temp.shopping_purchases VALUES
+ (p,l,950,50,'2026-05-02 20:59:59+00'),
+ (uuidv7(),l,25,NULL,'2026-05-02 21:00:00+00');
+ INSERT INTO pg_temp.trip_events VALUES
+ (p,l,3,'REFUND',850,50,'2026-05-30 21:00:00+00');
+ r:=pg_temp.report(h,a,2026,5,1000)::jsonb;
+ w:=r->'weeks';
+ IF r IS NULL OR NOT (r @> '{"first_over_budget_date":"2026-05-03","status":"UNDER","net_fils":"925"}')
+ OR jsonb_array_length(w) IS DISTINCT FROM 6
+ OR w->0 IS DISTINCT FROM '{"start_date":"2026-05-01","end_date":"2026-05-02","net_fils":"1000","cumulative_net_fils":"1000","balance_fils":"0"}'::jsonb
+ OR w->1->>'balance_fils' IS DISTINCT FROM '-25'
+ OR w->4->>'cumulative_net_fils' IS DISTINCT FROM '1025'
+ OR w->5 IS DISTINCT FROM '{"start_date":"2026-05-31","end_date":"2026-05-31","net_fils":"-100","cumulative_net_fils":"925","balance_fils":"75"}'::jsonb
+ THEN RAISE EXCEPTION 'Weekly reconciliation %',r; END IF;
+ r:=pg_temp.report(h,editor,2026,5,0)::jsonb;
+ IF NOT (r @> '{"first_over_budget_date":null,"days":[]}')
+ OR EXISTS (SELECT FROM jsonb_array_elements(r->'weeks') x WHERE NOT (x @> '{"net_fils":"0","cumulative_net_fils":"0","balance_fils":"0"}'))
+ THEN RAISE EXCEPTION 'Private activity exposed %',r; END IF;
+ UPDATE pg_temp.shopping_lists SET shared=true WHERE id=l;
+ IF pg_temp.report(h,editor,2026,5,1000)::jsonb->'weeks' IS DISTINCT FROM w
+ THEN RAISE EXCEPTION 'Sharing did not restore weeks'; END IF;
+ IF jsonb_array_length(pg_temp.report(h,a,2026,2,0)::jsonb->'weeks') IS DISTINCT FROM 4
+ OR pg_temp.report(h,a,2024,2,0)::jsonb#>>'{weeks,-1,end_date}' IS DISTINCT FROM '2024-02-29'
+ OR pg_temp.report(h,a,1,1,0)::jsonb#>>'{weeks,0,start_date}' IS DISTINCT FROM '0001-01-01'
+ OR pg_temp.report(h,a,9999,12,0)::jsonb#>>'{weeks,-1,end_date}' IS DISTINCT FROM '9999-12-31'
+ THEN RAISE EXCEPTION 'Calendar clipping failed'; END IF;
+ RAISE NOTICE '015DEF weekly checks passed';
+END $$;
