@@ -253,6 +253,8 @@ cargo test --locked -p sk-api auth::household_tests::trip_checks::trip_journey -
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::trip_checks::trip_journey -- --ignored --exact
 echo '=== SK-DEV-015ABC monthly spending ==='
 bash tests/monthly_spending.sh | docker exec -i "$container_id" psql -X -U sk_dev -d stamps_kitchen_009abc -v ON_ERROR_STOP=1
+echo '=== SK-DEV-016DEF food waste ==='
+bash tests/food_waste.sh | docker exec -i "$container_id" psql -X -U sk_dev -d stamps_kitchen_009abc -v ON_ERROR_STOP=1
 echo '=== SK-DEV-011GHI shopping settlement ==='
 cargo test --locked -p sk-api auth::household_tests::settlement_checks::settlement_journey -- --exact --list | grep -F "auth::household_tests::settlement_checks::settlement_journey: test" || exit 1
 SK_MARKET_TEST_URL="postgresql://sk_dev:${password}@127.0.0.1:${port}/stamps_kitchen_009abc?sslmode=disable" cargo test --locked -p sk-api auth::household_tests::settlement_checks::settlement_journey -- --ignored --exact
