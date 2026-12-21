@@ -1,0 +1,44 @@
+-- Account for activity on the date it was recorded in Kuwait.
+WITH period AS (
+ SELECT make_date($3,$4,1)::timestamp AS start_local
+), bounds AS (
+ SELECT start_local AT TIME ZONE 'Asia/Kuwait' AS lo,
+ (start_local + interval '1 month') AT TIME ZONE 'Asia/Kuwait' AS hi FROM period
+), visible AS (
+ SELECT id FROM household.shopping_lists WHERE household_id=$1 AND (author_id=$2 OR shared)
+), activity AS (
+ SELECT p.list_id,p.recorded_at,'PURCHASE' AS kind,p.paid_fils AS goods,coalesce(p.delivery_fils,0) AS delivery
+ FROM visible l JOIN household.shopping_purchases p ON p.list_id=l.id
+ CROSS JOIN bounds b WHERE p.recorded_at>=b.lo AND p.recorded_at<b.hi
+ UNION ALL
+ -- Adjustment rows store resulting balances. Look back across the period boundary.
+ SELECT e.list_id,e.recorded_at,e.kind,e.paid_fils-coalesce(prev.paid_fils,p.paid_fils),
+ e.delivery_fils-coalesce(prev.delivery_fils,p.delivery_fils,0)
+ FROM visible l JOIN household.trip_events e ON e.list_id=l.id
+ JOIN household.shopping_purchases p ON p.id=e.purchase_id AND p.list_id=e.list_id
+ LEFT JOIN LATERAL (
+ SELECT x.paid_fils,x.delivery_fils FROM household.trip_events x
+ WHERE x.purchase_id=e.purchase_id AND x.list_id=e.list_id AND x.list_version<e.list_version
+ ORDER BY x.list_version DESC LIMIT 1
+ ) prev ON true
+ CROSS JOIN bounds b WHERE e.kind IN ('CORRECTION','REFUND') AND e.recorded_at>=b.lo AND e.recorded_at<b.hi
+), ledger AS (
+ SELECT *,goods::numeric+delivery AS delta,(recorded_at AT TIME ZONE 'Asia/Kuwait')::date AS day FROM activity
+), daily AS (
+ SELECT day,sum(delta) AS net FROM ledger GROUP BY day
+), totals AS (
+ SELECT count(DISTINCT list_id) AS lists,count(*) AS entries,
+ coalesce(sum(delta) FILTER(WHERE kind='PURCHASE'),0) AS gross,
+ coalesce(sum(delta) FILTER(WHERE kind='CORRECTION'),0) AS corrections,
+ coalesce(-sum(delta) FILTER(WHERE kind='REFUND'),0) AS refunds,
+ coalesce(sum(goods),0) AS goods_net,coalesce(sum(delivery),0) AS delivery_net,
+ coalesce(sum(delta),0) AS net FROM ledger
+)
+SELECT jsonb_build_object('year',$3,'month',$4,'time_zone','Asia/Kuwait','currency','KWD',
+ 'scope','OWN_AND_SHARED','active_lists',lists,'entry_count',entries,
+ 'budget_fils',$5::bigint::text,'gross_fils',gross::text,'correction_delta_fils',corrections::text,
+ 'refund_fils',refunds::text,'goods_net_fils',goods_net::text,'delivery_net_fils',delivery_net::text,
+ 'net_fils',net::text,'balance_fils',($5::bigint-net)::text,
+ 'status',CASE WHEN net>$5::bigint THEN 'OVER' WHEN net=$5::bigint THEN 'AT_LIMIT' ELSE 'UNDER' END,
+ 'days',coalesce((SELECT jsonb_agg(jsonb_build_object('date',to_char(day,'YYYY-MM-DD'),
+ 'net_fils',net::text) ORDER BY day) FROM daily),'[]'::jsonb))::text FROM totals
