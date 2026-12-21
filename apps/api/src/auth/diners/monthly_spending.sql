@@ -26,6 +26,30 @@ WITH period AS (
  SELECT *,goods::numeric+delivery AS delta,(recorded_at AT TIME ZONE 'Asia/Kuwait')::date AS day FROM activity
 ), daily AS (
  SELECT day,sum(delta) AS net FROM ledger GROUP BY day
+), calendar AS (
+ SELECT start_local::date AS first_day,
+        (start_local + interval '1 month')::date - 1 AS last_day
+ FROM period
+), running AS (
+ -- Inactive dates do not change the closing balance.
+ SELECT day, net, sum(net) OVER (ORDER BY day) AS spent
+ FROM daily
+), weekly AS (
+ -- Anchor to Sunday, clipping partial weeks to this month.
+ SELECT greatest(first_day, anchor) AS starts,
+        least(last_day, anchor + 6) AS ends,
+        coalesce(sum(d.net), 0) AS net
+ FROM calendar
+ CROSS JOIN LATERAL generate_series(0, 5) AS offsets(n)
+ CROSS JOIN LATERAL (
+   SELECT first_day - extract(dow FROM first_day)::int + n * 7 AS anchor
+ ) AS week_start
+ LEFT JOIN daily d ON d.day BETWEEN anchor AND anchor + 6
+ WHERE anchor <= last_day
+ GROUP BY 1, 2
+), balances AS (
+ SELECT starts, ends, net, sum(net) OVER (ORDER BY starts) AS spent
+ FROM weekly
 ), totals AS (
  SELECT count(DISTINCT list_id) AS lists,count(*) AS entries,
  coalesce(sum(delta) FILTER(WHERE kind='PURCHASE'),0) AS gross,
@@ -40,5 +64,10 @@ SELECT jsonb_build_object('year',$3,'month',$4,'time_zone','Asia/Kuwait','curren
  'refund_fils',refunds::text,'goods_net_fils',goods_net::text,'delivery_net_fils',delivery_net::text,
  'net_fils',net::text,'balance_fils',($5::bigint-net)::text,
  'status',CASE WHEN net>$5::bigint THEN 'OVER' WHEN net=$5::bigint THEN 'AT_LIMIT' ELSE 'UNDER' END,
+ 'first_over_budget_date',(SELECT to_char(min(day),'YYYY-MM-DD') FROM running WHERE spent > $5::bigint),
+ 'weeks',(SELECT jsonb_agg(jsonb_build_object(
+   'start_date',to_char(starts,'YYYY-MM-DD'),'end_date',to_char(ends,'YYYY-MM-DD'),
+   'net_fils',net::text,'cumulative_net_fils',spent::text,
+   'balance_fils',($5::bigint-spent)::text) ORDER BY starts) FROM balances),
  'days',coalesce((SELECT jsonb_agg(jsonb_build_object('date',to_char(day,'YYYY-MM-DD'),
  'net_fils',net::text) ORDER BY day) FROM daily),'[]'::jsonb))::text FROM totals
