@@ -15,6 +15,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 pub(in crate::auth) mod basket;
 mod cooking;
 mod equipment;
+mod food_waste;
 mod monthly_spending;
 mod nutrition_coverage;
 mod pantry;
@@ -35,6 +36,7 @@ pub(super) fn routes() -> Router<AppState> {
         .merge(nutrition_coverage::routes())
         .merge(cooking::routes())
         .merge(monthly_spending::routes())
+        .merge(food_waste::routes())
         .route("/api/v1/households/{id}/diners", get(list).post(create))
         .route(
             "/api/v1/households/{id}/diners/{diner_id}",
