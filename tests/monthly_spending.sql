@@ -148,3 +148,44 @@ BEGIN
  THEN RAISE EXCEPTION 'Current day exclusion failed %',r; END IF;
  RAISE NOTICE '015JKL matched period checks passed';
 END $$;
+
+DO $$
+DECLARE
+ h uuid:=uuidv7(); a uuid:=uuidv7(); editor uuid:=uuidv7();
+ l uuid:=uuidv7(); p uuid:=uuidv7(); r jsonb; g jsonb;
+ d date:=(statement_timestamp() AT TIME ZONE 'Asia/Kuwait')::date;
+ y int:=extract(year FROM d)::int; m int:=extract(month FROM d)::int;
+ last_kw date:=(make_date(y,m,1)+interval '1 month')::date-1;
+ n int:=last_kw-d+1;
+ target bigint:=400+101*n+n-1;
+BEGIN
+ INSERT INTO pg_temp.shopping_lists VALUES(l,h,a,false);
+ INSERT INTO pg_temp.shopping_purchases VALUES
+ (p,l,350,50,d::timestamp AT TIME ZONE 'Asia/Kuwait');
+ r:=pg_temp.report(h,a,y,m,target)::jsonb;
+ g:=r->'daily_guide';
+ IF g IS DISTINCT FROM jsonb_build_object(
+   'as_of_date',to_char(d,'YYYY-MM-DD'),'end_date',to_char(last_kw,'YYYY-MM-DD'),
+   'days_left',n,'available_fils',(target-400)::text,'per_day_fils','101','remainder_fils',(n-1)::text)
+ THEN RAISE EXCEPTION 'Daily allocation failed %',r; END IF;
+ IF pg_temp.report(h,editor,y,m,target)::jsonb#>>'{daily_guide,available_fils}' IS DISTINCT FROM target::text
+ THEN RAISE EXCEPTION 'Private purchase exposed'; END IF;
+ UPDATE pg_temp.shopping_lists SET shared=true WHERE id=l;
+ IF pg_temp.report(h,editor,y,m,target)::jsonb->'daily_guide' IS DISTINCT FROM g
+ THEN RAISE EXCEPTION 'Shared guide mismatch'; END IF;
+ r:=pg_temp.report(h,a,y,m,399)::jsonb;
+ IF r IS NULL OR NOT (r @> '{"balance_fils":"-1","status":"OVER","daily_guide":{"available_fils":"0","per_day_fils":"0","remainder_fils":"0"}}')
+ OR pg_temp.report(h,a,y,m,400)::jsonb#>>'{daily_guide,per_day_fils}' IS DISTINCT FROM '0'
+ THEN RAISE EXCEPTION 'Limit handling failed %',r; END IF;
+ INSERT INTO pg_temp.trip_events VALUES
+ (p,l,2,'REFUND',300,0,d::timestamp AT TIME ZONE 'Asia/Kuwait');
+ IF pg_temp.report(h,a,y,m,400)::jsonb#>>'{daily_guide,available_fils}' IS DISTINCT FROM '100'
+ THEN RAISE EXCEPTION 'Refund missing'; END IF;
+ g:=pg_temp.report(h,a,y,m,9007199254740991)::jsonb->'daily_guide';
+ IF ((g->>'per_day_fils')::numeric*n+(g->>'remainder_fils')::numeric) IS DISTINCT FROM 9007199254740691::numeric
+ THEN RAISE EXCEPTION 'Integer precision lost %',g; END IF;
+ IF pg_temp.report(h,a,1,1,1)::jsonb->'daily_guide' IS DISTINCT FROM 'null'::jsonb
+ OR pg_temp.report(h,a,9999,12,1)::jsonb->'daily_guide' IS DISTINCT FROM 'null'::jsonb
+ THEN RAISE EXCEPTION 'Guide outside current month'; END IF;
+ RAISE NOTICE '015MNO daily guide checks passed';
+END $$;
