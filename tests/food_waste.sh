@@ -108,5 +108,36 @@ BEGIN
  THEN RAISE EXCEPTION 'Unchanged loss should drop from ranking %',b; END IF;
  RAISE NOTICE '016GHI passed';
 END $$;
+DO $$
+DECLARE
+ h uuid:=uuidv7(); g uuid:=uuidv7(); ea uuid:=uuidv7(); l uuid:=uuidv7(); x uuid:=uuidv7();
+ r jsonb; a jsonb;
+BEGIN
+ INSERT INTO units VALUES(g,'G'),(ea,'EA');
+ INSERT INTO pantry_stock VALUES(l,h,uuidv7(),true),(x,h,uuidv7(),true);
+ INSERT INTO pantry_movements VALUES
+ (h,l,g,'CONSUME',-8,'2024-02-01 00:00:00+00'),
+ (h,l,g,'SPOILAGE',-2,'2024-02-02 00:00:00+00'),
+ (h,l,g,'CONSUME',-27,'2024-03-01 00:00:00+00'),
+ (h,l,g,'WASTE',-1,'2024-03-02 00:00:00+00'),
+ (h,l,g,'SPOILAGE',-2,'2024-03-03 00:00:00+00'),
+ (h,l,g,'WASTE',-10,'2024-03-30 00:00:00+00'),
+ (h,x,ea,'CONSUME',-2,'2024-03-01 00:00:00+00');
+ r:=pg_temp.report(h,2024,3)::jsonb;
+ IF r IS NULL OR NOT (r @> '{"units":[{"unit":"G","discarded_share_bps":3250},{"unit":"EA","discarded_share_bps":0}],
+ "matched_period":{"units":[{"unit":"G","consumed":"27","previous_consumed":"8","discarded_change":"1",
+ "discarded_share_bps":1000,"previous_discarded_share_bps":2000,"share_change_bps":-1000},
+ {"unit":"EA","discarded_share_bps":0,"previous_discarded_share_bps":null,"share_change_bps":null}]}}')
+ THEN RAISE EXCEPTION 'Share comparison %',r; END IF;
+ INSERT INTO pantry_movements VALUES
+ (h,l,g,'CONSUME',-0.019999,'2024-04-01 00:00:00+00'),
+ (h,l,g,'WASTE',-0.000001,'2024-04-02 00:00:00+00'),
+ (h,x,ea,'SPOILAGE',-3,'2024-04-01 00:00:00+00');
+ a:=pg_temp.report(h,2024,4)::jsonb;
+ IF a IS NULL OR NOT (a @> '{"units":[{"unit":"G","discarded_share_bps":1},{"unit":"EA","discarded_share_bps":10000}]}')
+ OR pg_temp.report(h,2024,5)::jsonb#>'{matched_period,units,0,discarded_share_bps}' IS DISTINCT FROM 'null'::jsonb
+ THEN RAISE EXCEPTION 'Rounding or missing activity %',a; END IF;
+ RAISE NOTICE '016JKL passed';
+END $$;
 ROLLBACK;
 SQL
