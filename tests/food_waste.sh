@@ -139,5 +139,43 @@ BEGIN
  THEN RAISE EXCEPTION 'Rounding or missing activity %',a; END IF;
  RAISE NOTICE '016JKL passed';
 END $$;
+DO $$
+DECLARE
+ h uuid:=uuidv7(); g uuid:=uuidv7(); ea uuid:=uuidv7(); l uuid:=uuidv7(); x uuid:=uuidv7();
+ r jsonb; a jsonb; b jsonb; row_data jsonb; field_name text; quantity numeric;
+BEGIN
+ INSERT INTO units VALUES(g,'G'),(ea,'EA');
+ INSERT INTO pantry_stock VALUES(l,h,uuidv7(),true),(x,h,uuidv7(),true);
+ INSERT INTO pantry_movements VALUES
+ (h,l,g,'WASTE',-99,'2024-01-31 20:59:59+00'),
+ (h,l,g,'WASTE',-1.000001,'2024-01-31 21:00:00+00'),
+ (h,l,g,'SPOILAGE',-2,'2024-02-01 11:00:00+00'),
+ (h,l,g,'CONSUME',-9.000003,'2024-02-01 20:59:59+00'),
+ (h,l,g,'CONSUME',-1,'2024-02-01 21:00:00+00'),
+ (h,l,g,'RETURN',-5,'2024-02-04 11:00:00+00'),
+ (h,x,ea,'CONSUME',-1,'2024-02-02 12:00:00+00'),
+ (h,l,g,'WASTE',-3,'2024-02-29 20:59:59+00'),
+ (h,l,g,'WASTE',-99,'2024-02-29 21:00:00+00');
+ r:=pg_temp.report(h,2024,2)::jsonb;
+ SELECT item INTO a FROM jsonb_array_elements(r->'units') item WHERE item->>'unit'='G';
+ SELECT item INTO b FROM jsonb_array_elements(r->'units') item WHERE item->>'unit'='EA';
+ IF a IS NULL OR b IS NULL OR NOT (a @> '{"loss_days":2,"discarded":"6.000001","entry_count":5}')
+ OR jsonb_array_length(a->'days') IS DISTINCT FROM 3
+ OR NOT (a#>'{days,0}' @> '{"date":"2024-02-01","entry_count":3,"discarded":"3.000001","discarded_share_bps":2500}')
+ OR NOT (a#>'{days,1}' @> '{"date":"2024-02-02","discarded":"0","cumulative_discarded":"3.000001","discarded_share_bps":0}')
+ OR NOT (a#>'{days,2}' @> '{"date":"2024-02-29","discarded":"3","discarded_share_bps":10000}')
+ OR NOT (b @> '{"loss_days":0,"days":[{"cumulative_discarded":"0","consumed":"1"}]}')
+ THEN RAISE EXCEPTION 'Daily boundaries or unit isolation %',r; END IF;
+ FOR row_data IN SELECT value FROM jsonb_array_elements(r->'units') LOOP
+   FOREACH field_name IN ARRAY ARRAY['entry_count','consumed','wasted','spoiled','discarded'] LOOP
+     SELECT sum((item->>field_name)::numeric) INTO quantity FROM jsonb_array_elements(row_data->'days') item;
+     IF quantity IS NULL OR quantity IS DISTINCT FROM (row_data->>field_name)::numeric
+     THEN RAISE EXCEPTION 'Daily sum mismatch %',field_name; END IF;
+   END LOOP;
+   IF row_data#>>'{days,-1,cumulative_discarded}' IS DISTINCT FROM row_data->>'discarded'
+   THEN RAISE EXCEPTION 'Closing total mismatch'; END IF;
+ END LOOP;
+ RAISE NOTICE '016MNO passed';
+END $$;
 ROLLBACK;
 SQL

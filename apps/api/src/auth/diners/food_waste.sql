@@ -68,6 +68,27 @@ WITH period AS (
  div(20000*loss+(consumed+loss),nullif(2*(consumed+loss),0))::int AS current_bps,
  div(20000*prev_loss+(prev_consumed+prev_loss),nullif(2*(prev_consumed+prev_loss),0))::int AS previous_bps
  FROM share_totals
+), daily AS (
+ SELECT unit_id,day,count(*) AS entries,
+ coalesce(sum(amount) FILTER (WHERE kind='CONSUME'),0) AS consumed,
+ coalesce(sum(amount) FILTER (WHERE kind='WASTE'),0) AS wasted,
+ coalesce(sum(amount) FILTER (WHERE kind='SPOILAGE'),0) AS spoiled
+ FROM activity CROSS JOIN windows WHERE day>=starts
+ GROUP BY unit_id,day
+), day_totals AS (
+ SELECT *,wasted+spoiled AS lost,
+ sum(wasted+spoiled) OVER (PARTITION BY unit_id ORDER BY day) AS running_loss
+ FROM daily
+), timeline AS (
+ SELECT unit_id,count(*) FILTER (WHERE lost>0) AS loss_days,
+ jsonb_agg(jsonb_build_object(
+   'date',to_char(day,'YYYY-MM-DD'),'entry_count',entries,
+   'consumed',trim_scale(consumed)::text,'wasted',trim_scale(wasted)::text,
+   'spoiled',trim_scale(spoiled)::text,'discarded',trim_scale(lost)::text,
+   'cumulative_discarded',trim_scale(running_loss)::text,
+   'discarded_share_bps',div(20000*lost+(consumed+lost),nullif(2*(consumed+lost),0))::int
+ ) ORDER BY day) AS days
+ FROM day_totals GROUP BY unit_id
 ), ingredients AS (
  SELECT unit_id,ingredient_id,count(*) AS events,
  coalesce(sum(amount) FILTER (WHERE kind='CONSUME'),0) AS consumed,
@@ -110,7 +131,8 @@ SELECT jsonb_build_object('year',$2,'month',$3,'time_zone','Asia/Kuwait',
  ORDER BY v.code,p.unit_id),'[]'::jsonb) FROM shares p JOIN food.units v ON v.id=p.unit_id))
  FROM windows WHERE n>0),
  'units',coalesce(jsonb_agg(jsonb_build_object('unit_id',s.unit_id,'unit',u.code,
+ 'days',t.days,'loss_days',t.loss_days,
  'discarded_share_bps',s.share_bps,'entry_count',s.entries,'consumed',s.consumed,'wasted',s.wasted,'spoiled',s.spoiled,
  'discarded',s.discarded,'affected_ingredients',s.affected,'top_losses',s.top_losses)
  ORDER BY u.code,s.unit_id),'[]'::jsonb))::text
-FROM summary s JOIN food.units u ON u.id=s.unit_id
+FROM summary s JOIN timeline t ON t.unit_id=s.unit_id JOIN food.units u ON u.id=s.unit_id
