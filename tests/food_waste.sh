@@ -66,5 +66,47 @@ BEGIN
  THEN RAISE EXCEPTION 'Partial day %',r; END IF;
  RAISE NOTICE '016DEF passed';
 END $$;
+DO $$
+DECLARE
+ h uuid:=uuidv7(); g uuid:=uuidv7(); ea uuid:=uuidv7(); i uuid; lot uuid; first_lot uuid; piece uuid:=uuidv7();
+ r jsonb; a jsonb; b jsonb; change_sum numeric;
+BEGIN
+ INSERT INTO units VALUES(g,'G'),(ea,'EA');
+ FOR k IN 1..7 LOOP
+   i:=('00000000-0000-0000-0000-'||lpad(k::text,12,'0'))::uuid;
+   lot:=uuidv7();
+   INSERT INTO pantry_stock VALUES(lot,h,i,true);
+   INSERT INTO pantry_movements VALUES(h,lot,g,'WASTE',-k,'2024-02-02 00:00:00+00');
+   IF k=1 THEN
+     lot:=uuidv7(); first_lot:=lot;
+     INSERT INTO pantry_stock VALUES(lot,h,i,true);
+     INSERT INTO pantry_movements VALUES
+       (h,lot,g,'SPOILAGE',-8,'2024-03-01 00:00:00+00'),
+       (h,lot,g,'WASTE',-99,'2024-03-30 00:00:00+00');
+   END IF;
+ END LOOP;
+ INSERT INTO pantry_stock VALUES(piece,h,uuidv7(),true);
+ INSERT INTO pantry_movements VALUES
+ (h,piece,ea,'CONSUME',-1,'2024-03-01 00:00:00+00');
+ r:=pg_temp.report(h,2024,3)::jsonb;
+ a:=r#>'{matched_period,units,1}';
+ IF a IS NULL OR NOT (a @> '{"unit":"G","changed_ingredients":7,"discarded_change":"-20","other_discarded_change":"-5"}')
+ OR jsonb_array_length(a->'top_changes') IS DISTINCT FROM 5
+ OR a#>>'{top_changes,0,discarded_change}' IS DISTINCT FROM '7'
+ OR a#>>'{top_changes,0,wasted_change}' IS DISTINCT FROM '-1'
+ OR a#>>'{top_changes,0,spoiled_change}' IS DISTINCT FROM '8'
+ OR a#>>'{top_changes,1,discarded_change}' IS DISTINCT FROM '-7'
+ OR r#>'{matched_period,units,0,top_changes}' IS DISTINCT FROM '[]'::jsonb
+ THEN RAISE EXCEPTION 'Ranking or date cutoff %',r; END IF;
+ SELECT sum((item->>'discarded_change')::numeric) INTO change_sum FROM jsonb_array_elements(a->'top_changes') item;
+ IF change_sum+(a->>'other_discarded_change')::numeric IS DISTINCT FROM (a->>'discarded_change')::numeric
+ THEN RAISE EXCEPTION 'Changes do not reconcile'; END IF;
+ INSERT INTO pantry_movements VALUES
+ (h,first_lot,g,'WASTE',-7,'2024-02-01 00:00:00+00');
+ b:=pg_temp.report(h,2024,3)::jsonb#>'{matched_period,units,1}';
+ IF b->>'changed_ingredients' IS DISTINCT FROM '6' OR b#>>'{top_changes,0,discarded_change}' IS DISTINCT FROM '-7'
+ THEN RAISE EXCEPTION 'Unchanged loss should drop from ranking %',b; END IF;
+ RAISE NOTICE '016GHI passed';
+END $$;
 ROLLBACK;
 SQL
