@@ -46,9 +46,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1.250 KWD'), findsOneWidget);
     expect(find.text('0.003 KWD'), findsOneWidget);
-    await tester.ensureVisible(find.text('Edit'));
-    await tester.tap(find.text('Edit'));
+    final editButton = find.widgetWithText(TextButton, 'Edit');
+    await tester.ensureVisible(editButton);
     await tester.pumpAndSettle();
+    expect(editButton.hitTestable(), findsOneWidget);
+    await tester.tap(editButton);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       '١٠٫٠٠٣',
