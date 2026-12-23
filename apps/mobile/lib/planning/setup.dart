@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'amount_input.dart';
 import 'budget.dart';
+import 'foods.dart';
+import 'preferences.dart';
 import 'members.dart';
 
 const _forest = Color(0xFF234B37);
@@ -40,6 +42,43 @@ class _PlanningSetupState extends State<PlanningSetup> {
       selection: TextSelection.collapsed(offset: result.length),
     );
     setState(() => _invalid = false);
+  }
+
+  Map<String, FoodChoice> _preferences = {};
+  bool _reviewedFoods = false;
+
+  Future<void> _openPreferences() async {
+    final result = await Navigator.of(context).push<PreferenceResult>(
+      MaterialPageRoute<PreferenceResult>(
+        builder: (_) =>
+            IngredientPreferences(arabic: _arabic, initial: _preferences),
+      ),
+    );
+    if (!mounted || result == null) {
+      return;
+    }
+    setState(() {
+      _language(result.arabic);
+      _preferences = result.choices;
+      _reviewedFoods = true;
+    });
+  }
+
+  Widget _foodSummary(FoodChoice choice) {
+    final names = foodOptions
+        .where((f) => _preferences[f.en] == choice)
+        .map((f) => t(f.ar, f.en))
+        .toList();
+    if (names.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final label = choice == FoodChoice.prefer
+        ? t('نفضّل', 'Prefer')
+        : t('نتجنّب', 'Avoid');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text('$label • ${names.join(t('، ', ', '))}'),
+    );
   }
 
   Future<void> _openMembers() async {
@@ -341,6 +380,29 @@ class _PlanningSetupState extends State<PlanningSetup> {
                       : t('إضافة أفراد البيت', 'Continue to members'),
                 ),
               ),
+              if (draft != null && _confirmed) ...[
+                const SizedBox(height: 16),
+                if (_reviewedFoods) ...[
+                  _foodSummary(FoodChoice.prefer),
+                  _foodSummary(FoodChoice.avoid),
+                  if (_preferences.isEmpty)
+                    Text(t('بدون تفضيلات', 'No preferences')),
+                ],
+                FilledButton(
+                  key: const ValueKey('open-foods'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _forest,
+                    minimumSize: const Size(0, 54),
+                  ),
+                  onPressed: _openPreferences,
+                  child: Text(
+                    _reviewedFoods
+                        ? t('تعديل المكونات', 'Edit ingredients')
+                        : t('اختيار المكونات', 'Choose ingredients'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               if (draft != null)
                 TextButton(
                   onPressed: () => setState(() => _review = null),
