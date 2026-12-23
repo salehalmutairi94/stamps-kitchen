@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'amount_input.dart';
 import 'budget.dart';
 import 'members.dart';
 
@@ -24,6 +25,28 @@ class _PlanningSetupState extends State<PlanningSetup> {
   final _names = List<String>.filled(20, '');
   bool _confirmed = false;
 
+  void _language(bool arabic) {
+    _arabic = arabic;
+    final current = _amount.value;
+    _amount.value = TextEditingValue(
+      text: displayNumber(current.text, arabic),
+      selection: current.selection,
+    );
+  }
+
+  Future<void> _keypad() async {
+    FocusScope.of(context).unfocus();
+    final result = await enterAmount(context, _amount.text, _arabic);
+    if (!mounted || result == null) {
+      return;
+    }
+    _amount.value = TextEditingValue(
+      text: result,
+      selection: TextSelection.collapsed(offset: result.length),
+    );
+    setState(() => _invalid = false);
+  }
+
   Future<void> _openMembers() async {
     final result = await Navigator.of(context)
         .push<({bool arabic, List<String> names})>(
@@ -39,7 +62,7 @@ class _PlanningSetupState extends State<PlanningSetup> {
     }
     setState(() {
       _names.setAll(0, result.names);
-      _arabic = result.arabic;
+      _language(result.arabic);
       _confirmed = true;
     });
   }
@@ -75,7 +98,7 @@ class _PlanningSetupState extends State<PlanningSetup> {
               icon: const Icon(Icons.remove_circle_outline),
             ),
             Text(
-              '$value',
+              displayNumber('$value', _arabic),
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
             ),
             IconButton(
@@ -95,7 +118,7 @@ class _PlanningSetupState extends State<PlanningSetup> {
       children: [
         Text(label),
         Text(
-          value,
+          displayNumber(value, _arabic),
           textDirection: TextDirection.ltr,
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
@@ -135,7 +158,7 @@ class _PlanningSetupState extends State<PlanningSetup> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => setState(() => _arabic = !_arabic),
+                    onPressed: () => setState(() => _language(!_arabic)),
                     child: Text(t('English', 'العربية')),
                   ),
                 ],
@@ -173,6 +196,12 @@ class _PlanningSetupState extends State<PlanningSetup> {
                             TextField(
                               controller: _amount,
                               textDirection: TextDirection.ltr,
+                              inputFormatters: [AmountInput(_arabic)],
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              textAlign: _arabic
+                                  ? TextAlign.right
+                                  : TextAlign.left,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
@@ -185,11 +214,16 @@ class _PlanningSetupState extends State<PlanningSetup> {
                               onSubmitted: (_) => _submit(),
                               decoration: InputDecoration(
                                 labelText: t(
-                                  'الميزانية الكلية',
-                                  'Total budget',
+                                  'الميزانية الكلية (د.ك)',
+                                  'Total budget (KWD)',
                                 ),
-                                suffixText: currency,
-                                hintText: '120.500',
+                                hintText: displayNumber('120.500', _arabic),
+                                suffixIcon: IconButton(
+                                  key: const ValueKey('budget-keypad'),
+                                  tooltip: t('لوحة الأرقام', 'Number pad'),
+                                  onPressed: _keypad,
+                                  icon: const Icon(Icons.dialpad),
+                                ),
                                 border: const OutlineInputBorder(),
                                 errorMaxLines: 3,
                                 errorText: _invalid
@@ -233,7 +267,10 @@ class _PlanningSetupState extends State<PlanningSetup> {
                             Align(
                               alignment: AlignmentDirectional.centerStart,
                               child: Text(
-                                '${formatKwd(draft.dailyFils)} $currency',
+                                displayNumber(
+                                  '${formatKwd(draft.dailyFils)} $currency',
+                                  _arabic,
+                                ),
                                 textDirection: TextDirection.ltr,
                                 style: const TextStyle(
                                   fontSize: 28,
@@ -283,7 +320,10 @@ class _PlanningSetupState extends State<PlanningSetup> {
                       Chip(
                         label: Text(
                           _names[i].isEmpty
-                              ? t('الشخص ${i + 1}', 'Person ${i + 1}')
+                              ? t(
+                                  displayNumber('الشخص ${i + 1}', true),
+                                  'Person ${i + 1}',
+                                )
                               : _names[i],
                         ),
                       ),

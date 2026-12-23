@@ -21,8 +21,8 @@ void main() {
 
     await tester.enterText(find.byType(TextField), '٥٠');
     await press('راجع الميزانية');
-    expect(find.text('7.142 د.ك'), findsOneWidget);
-    expect(find.text('0.006 د.ك'), findsOneWidget);
+    expect(find.text('٧٫١٤٢ د.ك'), findsOneWidget);
+    expect(find.text('٠٫٠٠٦ د.ك'), findsOneWidget);
     await press('إضافة أفراد البيت');
     await tester.enterText(find.byKey(const ValueKey('member-0')), '  Saleh  ');
     await press('English');

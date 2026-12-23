@@ -55,7 +55,7 @@ void main() {
     expect(find.byType(TextField), findsOneWidget);
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '١٠٫٠٠٣',
+      '10.003',
     );
     expect(find.text('8'), findsOneWidget);
   });
