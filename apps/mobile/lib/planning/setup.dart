@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'budget.dart';
+import 'members.dart';
 
 const _forest = Color(0xFF234B37);
 const _cream = Color(0xFFF3F0E7);
@@ -20,6 +21,28 @@ class _PlanningSetupState extends State<PlanningSetup> {
   int _people = 4;
   bool _invalid = false;
   BudgetDraft? _review;
+  final _names = List<String>.filled(20, '');
+  bool _confirmed = false;
+
+  Future<void> _openMembers() async {
+    final result = await Navigator.of(context)
+        .push<({bool arabic, List<String> names})>(
+          MaterialPageRoute(
+            builder: (_) => HouseholdMembers(
+              arabic: _arabic,
+              names: _names.take(_people).toList(),
+            ),
+          ),
+        );
+    if (!mounted || result == null) {
+      return;
+    }
+    setState(() {
+      _names.setAll(0, result.names);
+      _arabic = result.arabic;
+      _confirmed = true;
+    });
+  }
 
   String t(String ar, String en) => _arabic ? ar : en;
 
@@ -189,10 +212,37 @@ class _PlanningSetupState extends State<PlanningSetup> {
                               t('عدد الأشخاص', 'People'),
                               _people,
                               20,
-                              (v) => setState(() => _people = v),
+                              (v) => setState(() {
+                                _people = v;
+                                _confirmed = false;
+                              }),
                             ),
                           ]
                         : [
+                            Text(
+                              t(
+                                'ميزانية البيت اليومية',
+                                'Daily household budget',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 17,
+                                color: _forest,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                '${formatKwd(draft.dailyFils)} $currency',
+                                textDirection: TextDirection.ltr,
+                                style: const TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.bold,
+                                  color: _forest,
+                                ),
+                              ),
+                            ),
+                            const Divider(height: 28),
                             _detail(
                               t('الإجمالي', 'Total'),
                               '${formatKwd(draft.fils)} $currency',
@@ -202,43 +252,67 @@ class _PlanningSetupState extends State<PlanningSetup> {
                               t('عدد الأشخاص', 'People'),
                               '${draft.people}',
                             ),
-                            const Divider(),
-                            _detail(
-                              t(
-                                'المبلغ اليومي للبيت',
-                                'Daily household amount',
+                            if (draft.remainder > 0)
+                              _detail(
+                                t('المتبقي بعد التقسيم', 'Unallocated'),
+                                '${formatKwd(draft.remainder)} $currency',
                               ),
-                              '${formatKwd(draft.dailyFils)} $currency',
-                            ),
-                            _detail(
-                              t('المتبقي بعد التقسيم', 'Unallocated'),
-                              '${formatKwd(draft.remainder)} $currency',
-                            ),
+                            const SizedBox(height: 8),
                             Text(
                               t(
-                                'هذا تقسيم مبدئي. ما حسبنا أسعار المنتجات بعد.',
-                                'This estimate does not include product prices yet.',
+                                'هذا تقسيم مبدئي قبل حساب أسعار المنتجات.',
+                                'Product prices haven’t been calculated yet.',
                               ),
                             ),
                           ],
                   ),
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
+              if (draft != null && _confirmed) ...[
+                Text(
+                  t('أفراد البيت', 'Household members'),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (var i = 0; i < draft.people; i++)
+                      Chip(
+                        label: Text(
+                          _names[i].isEmpty
+                              ? t('الشخص ${i + 1}', 'Person ${i + 1}')
+                              : _names[i],
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+              ],
               FilledButton(
                 style: FilledButton.styleFrom(
                   backgroundColor: _forest,
                   minimumSize: const Size(0, 54),
                 ),
-                onPressed: draft == null
-                    ? _submit
-                    : () => setState(() => _review = null),
+                onPressed: draft == null ? _submit : _openMembers,
                 child: Text(
                   draft == null
                       ? t('راجع الميزانية', 'Review budget')
-                      : t('تعديل', 'Edit'),
+                      : _confirmed
+                      ? t('تعديل الأسماء', 'Edit members')
+                      : t('إضافة أفراد البيت', 'Continue to members'),
                 ),
               ),
+              if (draft != null)
+                TextButton(
+                  onPressed: () => setState(() => _review = null),
+                  child: Text(
+                    t('تعديل الميزانية', 'Edit'),
+                    style: const TextStyle(color: _forest),
+                  ),
+                ),
             ],
           ),
         ),
