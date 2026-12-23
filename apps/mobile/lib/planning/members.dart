@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'amount_input.dart';
+
 class HouseholdMembers extends StatefulWidget {
   const HouseholdMembers({
     super.key,
@@ -85,7 +87,10 @@ class _HouseholdMembersState extends State<HouseholdMembers> {
                         ? TextInputAction.done
                         : TextInputAction.next,
                     decoration: InputDecoration(
-                      labelText: t('الشخص ${i + 1}', 'Person ${i + 1}'),
+                      labelText: t(
+                        displayNumber('الشخص ${i + 1}', true),
+                        'Person ${i + 1}',
+                      ),
                       filled: true,
                       fillColor: Colors.white,
                       border: OutlineInputBorder(
