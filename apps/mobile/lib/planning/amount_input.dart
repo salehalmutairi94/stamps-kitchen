@@ -14,8 +14,7 @@ String displayNumber(String text, bool arabic) {
 }
 
 class AmountInput extends services.TextInputFormatter {
-  const AmountInput(this.arabic);
-  final bool arabic;
+  const AmountInput();
 
   @override
   services.TextEditingValue formatEditUpdate(
@@ -25,19 +24,24 @@ class AmountInput extends services.TextInputFormatter {
     if (!newValue.composing.isCollapsed) {
       return newValue;
     }
-    final text = displayNumber(newValue.text, arabic);
+    final text = displayNumber(newValue.text, false);
     // Reject the entire edit, so a pasted negative or grouped amount cannot
     // silently become a different number.
     if (!RegExp(r'^[0-9٠-٩]*(?:[.٫][0-9٠-٩]{0,3})?$').hasMatch(text)) {
       return oldValue;
     }
-    return newValue.copyWith(text: text);
+    return newValue;
   }
 }
 
 // A separate entry path for hardware keyboards that produce punctuation.
 Future<String?> enterAmount(BuildContext context, String initial, bool arabic) {
-  var value = displayNumber(initial, false);
+  var value = initial;
+  // The custom keypad has no active system keyboard. Infer the last typed
+  // digit style and let the user choose a different style for subsequent keys.
+  final digits = RegExp('[0-9٠-٩۰-۹０-９]').allMatches(initial);
+  var eastern =
+      digits.isNotEmpty && RegExp('[٠-٩۰-۹]').hasMatch(digits.last[0]!);
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
@@ -52,8 +56,10 @@ Future<String?> enterAmount(BuildContext context, String initial, bool arabic) {
               }
               return;
             }
-            final next = key == '.' && value.isEmpty ? '0.' : value + key;
-            if (RegExp(r'^[0-9]+(?:\.[0-9]{0,3})?$').hasMatch(next)) {
+            final entry = key == '.' && value.isEmpty ? '0.' : key;
+            final next = value + displayNumber(entry, eastern);
+            if (RegExp(r'^[0-9]+(?:\.[0-9]{0,3})?$')
+                .hasMatch(displayNumber(next, false))) {
               value = next;
             }
           });
@@ -77,7 +83,7 @@ Future<String?> enterAmount(BuildContext context, String initial, bool arabic) {
                       ),
                       Expanded(
                         child: Text(
-                          displayNumber(value.isEmpty ? '0' : value, arabic),
+                          value.isEmpty ? displayNumber('0', eastern) : value,
                           textAlign: TextAlign.end,
                           style: const TextStyle(fontSize: 26),
                         ),
@@ -88,6 +94,13 @@ Future<String?> enterAmount(BuildContext context, String initial, bool arabic) {
                         icon: const Icon(Icons.close),
                       ),
                     ],
+                  ),
+                  TextButton(
+                    key: const ValueKey('digit-style'),
+                    onPressed: () => update(() {
+                      eastern = !eastern;
+                    }),
+                    child: Text(eastern ? '123' : '١٢٣'),
                   ),
                   for (final row in const [
                     ['1', '2', '3'],
@@ -115,7 +128,7 @@ Future<String?> enterAmount(BuildContext context, String initial, bool arabic) {
                                             : 'Delete',
                                       )
                                     : Text(
-                                        displayNumber(key, arabic),
+                                        displayNumber(key, eastern),
                                         style: const TextStyle(fontSize: 21),
                                       ),
                               ),
@@ -129,12 +142,9 @@ Future<String?> enterAmount(BuildContext context, String initial, bool arabic) {
                       minimumSize: const Size(double.infinity, 50),
                       backgroundColor: const Color(0xFF234B37),
                     ),
-                    onPressed: parseKwd(value) == null
+                    onPressed: parseKwd(displayNumber(value, false)) == null
                         ? null
-                        : () => Navigator.pop(
-                            context,
-                            displayNumber(value, arabic),
-                          ),
+                        : () => Navigator.pop(context, value),
                     child: Text(arabic ? 'اعتماد المبلغ' : 'Use amount'),
                   ),
                 ],

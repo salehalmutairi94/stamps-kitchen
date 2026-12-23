@@ -27,11 +27,6 @@ class _PlanningSetupState extends State<PlanningSetup> {
 
   void _language(bool arabic) {
     _arabic = arabic;
-    final current = _amount.value;
-    _amount.value = TextEditingValue(
-      text: displayNumber(current.text, arabic),
-      selection: current.selection,
-    );
   }
 
   Future<void> _keypad() async {
@@ -77,7 +72,7 @@ class _PlanningSetupState extends State<PlanningSetup> {
 
   void _submit() {
     FocusScope.of(context).unfocus();
-    final fils = parseKwd(_amount.text);
+    final fils = parseKwd(displayNumber(_amount.text, false));
     setState(() {
       _invalid = fils == null;
       if (fils != null) {
@@ -110,7 +105,7 @@ class _PlanningSetupState extends State<PlanningSetup> {
         ),
       );
 
-  Widget _detail(String label, String value) => Padding(
+  Widget _detail(String label, String value, {bool typed = false}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: Wrap(
       alignment: WrapAlignment.spaceBetween,
@@ -118,7 +113,7 @@ class _PlanningSetupState extends State<PlanningSetup> {
       children: [
         Text(label),
         Text(
-          displayNumber(value, _arabic),
+          typed ? value : displayNumber(value, _arabic),
           textDirection: TextDirection.ltr,
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
@@ -196,7 +191,7 @@ class _PlanningSetupState extends State<PlanningSetup> {
                             TextField(
                               controller: _amount,
                               textDirection: TextDirection.ltr,
-                              inputFormatters: [AmountInput(_arabic)],
+                              inputFormatters: [const AmountInput()],
                               autocorrect: false,
                               enableSuggestions: false,
                               textAlign: _arabic
@@ -282,7 +277,8 @@ class _PlanningSetupState extends State<PlanningSetup> {
                             const Divider(height: 28),
                             _detail(
                               t('الإجمالي', 'Total'),
-                              '${formatKwd(draft.fils)} $currency',
+                              '${_amount.text} $currency',
+                              typed: true,
                             ),
                             _detail(t('عدد الأيام', 'Days'), '${draft.days}'),
                             _detail(
