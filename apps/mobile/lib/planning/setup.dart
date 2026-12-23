@@ -1,0 +1,248 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'budget.dart';
+
+const _forest = Color(0xFF234B37);
+const _cream = Color(0xFFF3F0E7);
+const _sage = Color(0xFFDCE8D9);
+
+class PlanningSetup extends StatefulWidget {
+  const PlanningSetup({super.key});
+
+  @override
+  State<PlanningSetup> createState() => _PlanningSetupState();
+}
+
+class _PlanningSetupState extends State<PlanningSetup> {
+  final _amount = TextEditingController();
+  bool _arabic = true;
+  int _days = 7;
+  int _people = 4;
+  bool _invalid = false;
+  BudgetDraft? _review;
+
+  String t(String ar, String en) => _arabic ? ar : en;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    FocusScope.of(context).unfocus();
+    final fils = parseKwd(_amount.text);
+    setState(() {
+      _invalid = fils == null;
+      if (fils != null) {
+        _review = BudgetDraft(fils, _days, _people);
+      }
+    });
+  }
+
+  Widget _counter(String title, int value, int max, ValueChanged<int> update) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Expanded(child: Text(title, style: const TextStyle(fontSize: 17))),
+            IconButton(
+              tooltip: t('تقليل $title', 'Decrease $title'),
+              onPressed: value > 1 ? () => update(value - 1) : null,
+              icon: const Icon(Icons.remove_circle_outline),
+            ),
+            Text(
+              '$value',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+            ),
+            IconButton(
+              tooltip: t('زيادة $title', 'Increase $title'),
+              onPressed: value < max ? () => update(value + 1) : null,
+              icon: const Icon(Icons.add_circle_outline),
+            ),
+          ],
+        ),
+      );
+
+  Widget _detail(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      spacing: 12,
+      children: [
+        Text(label),
+        Text(
+          value,
+          textDirection: TextDirection.ltr,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final draft = _review;
+    final currency = t('د.ك', 'KWD');
+    return Directionality(
+      textDirection: _arabic ? TextDirection.rtl : TextDirection.ltr,
+      child: Scaffold(
+        backgroundColor: _cream,
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(22),
+            children: [
+              Row(
+                children: [
+                  const CircleAvatar(
+                    backgroundColor: _forest,
+                    child: Text(
+                      'SK',
+                      style: TextStyle(color: Color(0xFFD5B274)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      t('ستامبس كيتشن', 'Stamps Kitchen'),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: _forest,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _arabic = !_arabic),
+                    child: Text(t('English', 'العربية')),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 32),
+              Text(
+                draft == null
+                    ? t('ميزانية البيت', 'Household budget')
+                    : t('مراجعة الميزانية', 'Budget review'),
+                style: const TextStyle(
+                  color: _forest,
+                  fontSize: 30,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                t(
+                  'الميزانية تشمل الأكل ومستلزمات البيت.',
+                  'Include food and household supplies in one budget.',
+                ),
+              ),
+              const SizedBox(height: 24),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: draft == null ? Colors.white : _sage,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: draft == null
+                        ? [
+                            TextField(
+                              controller: _amount,
+                              textDirection: TextDirection.ltr,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              onChanged: (_) {
+                                if (_invalid) {
+                                  setState(() => _invalid = false);
+                                }
+                              },
+                              onSubmitted: (_) => _submit(),
+                              decoration: InputDecoration(
+                                labelText: t(
+                                  'الميزانية الكلية',
+                                  'Total budget',
+                                ),
+                                suffixText: currency,
+                                hintText: '120.500',
+                                border: const OutlineInputBorder(),
+                                errorMaxLines: 3,
+                                errorText: _invalid
+                                    ? t(
+                                        'أدخل مبلغًا مثل ١٢٠٫٥٠٠',
+                                        'Enter an amount such as 120.500',
+                                      )
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            _counter(
+                              t('عدد الأيام', 'Days'),
+                              _days,
+                              30,
+                              (v) => setState(() => _days = v),
+                            ),
+                            const Divider(),
+                            _counter(
+                              t('عدد الأشخاص', 'People'),
+                              _people,
+                              20,
+                              (v) => setState(() => _people = v),
+                            ),
+                          ]
+                        : [
+                            _detail(
+                              t('الإجمالي', 'Total'),
+                              '${formatKwd(draft.fils)} $currency',
+                            ),
+                            _detail(t('عدد الأيام', 'Days'), '${draft.days}'),
+                            _detail(
+                              t('عدد الأشخاص', 'People'),
+                              '${draft.people}',
+                            ),
+                            const Divider(),
+                            _detail(
+                              t(
+                                'المبلغ اليومي للبيت',
+                                'Daily household amount',
+                              ),
+                              '${formatKwd(draft.dailyFils)} $currency',
+                            ),
+                            _detail(
+                              t('المتبقي بعد التقسيم', 'Unallocated'),
+                              '${formatKwd(draft.remainder)} $currency',
+                            ),
+                            Text(
+                              t(
+                                'هذا تقسيم مبدئي. ما حسبنا أسعار المنتجات بعد.',
+                                'This estimate does not include product prices yet.',
+                              ),
+                            ),
+                          ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _forest,
+                  minimumSize: const Size(0, 54),
+                ),
+                onPressed: draft == null
+                    ? _submit
+                    : () => setState(() => _review = null),
+                child: Text(
+                  draft == null
+                      ? t('راجع الميزانية', 'Review budget')
+                      : t('تعديل', 'Edit'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
