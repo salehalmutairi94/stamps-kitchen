@@ -4,6 +4,8 @@ import 'amount_input.dart';
 import 'budget.dart';
 import 'foods.dart';
 import 'preferences.dart';
+import 'declarations.dart';
+import 'dietary_setup.dart';
 import 'members.dart';
 
 const _forest = Color(0xFF234B37);
@@ -81,6 +83,26 @@ class _PlanningSetupState extends State<PlanningSetup> {
     );
   }
 
+  List<PersonDiet> _diets = [];
+  Future<void> _openDiets() async {
+    final result = await Navigator.of(context).push<DietaryResult>(
+      MaterialPageRoute<DietaryResult>(
+        builder: (_) => DietarySetup(
+          arabic: _arabic,
+          names: _names.take(_people).toList(),
+          initial: _diets,
+        ),
+      ),
+    );
+    if (!mounted || result == null) {
+      return;
+    }
+    setState(() {
+      _language(result.arabic);
+      _diets = result.people;
+    });
+  }
+
   Future<void> _openMembers() async {
     final result = await Navigator.of(context)
         .push<({bool arabic, List<String> names})>(
@@ -95,6 +117,7 @@ class _PlanningSetupState extends State<PlanningSetup> {
       return;
     }
     setState(() {
+      _diets = reconcileDiets(_names, result.names, _diets);
       _names.setAll(0, result.names);
       _language(result.arabic);
       _confirmed = true;
@@ -399,6 +422,36 @@ class _PlanningSetupState extends State<PlanningSetup> {
                     _reviewedFoods
                         ? t('تعديل المكونات', 'Edit ingredients')
                         : t('اختيار المكونات', 'Choose ingredients'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (draft != null && _confirmed && _reviewedFoods) ...[
+                if (_diets.isNotEmpty)
+                  Text(
+                    _diets.any((p) => p.needsReview)
+                        ? t(
+                            'توجد تفاصيل تحتاج إلى مراجعة',
+                            'Some details need review',
+                          )
+                        : t(
+                            'تم تسجيل الإجابات في المسودة',
+                            'Answers recorded in this draft',
+                          ),
+                  ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  key: const ValueKey('open-diets'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _forest,
+                    minimumSize: const Size(0, 54),
+                  ),
+                  onPressed: _openDiets,
+                  child: Text(
+                    t(
+                      'الحساسية والقيود الغذائية',
+                      'Allergies and dietary restrictions',
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
