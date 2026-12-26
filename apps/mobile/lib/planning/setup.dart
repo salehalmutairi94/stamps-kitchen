@@ -6,6 +6,8 @@ import 'foods.dart';
 import 'preferences.dart';
 import 'declarations.dart';
 import 'dietary_setup.dart';
+import 'equipment.dart';
+import 'equipment_setup.dart';
 import 'members.dart';
 
 const _forest = Color(0xFF234B37);
@@ -100,6 +102,25 @@ class _PlanningSetupState extends State<PlanningSetup> {
     setState(() {
       _language(result.arabic);
       _diets = result.people;
+    });
+  }
+
+  Set<String>? _equipment;
+  Future<void> _openEquipment() async {
+    final result = await Navigator.of(context).push<EquipmentResult>(
+      MaterialPageRoute<EquipmentResult>(
+        builder: (_) => EquipmentSetup(
+          arabic: _arabic,
+          initial: _equipment ?? const <String>{},
+        ),
+      ),
+    );
+    if (!mounted || result == null) {
+      return;
+    }
+    setState(() {
+      _language(result.arabic);
+      _equipment = result.devices;
     });
   }
 
@@ -452,6 +473,34 @@ class _PlanningSetupState extends State<PlanningSetup> {
                       'الحساسية والقيود الغذائية',
                       'Allergies and dietary restrictions',
                     ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (draft != null &&
+                  _confirmed &&
+                  _reviewedFoods &&
+                  _diets.length == _people &&
+                  _diets.every((p) => p.answered)) ...[
+                if (_equipment != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      equipmentSummary(_equipment!, _arabic),
+                      key: const ValueKey('equipment-summary'),
+                    ),
+                  ),
+                FilledButton(
+                  key: const ValueKey('open-equipment'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _forest,
+                    minimumSize: const Size(0, 54),
+                  ),
+                  onPressed: _openEquipment,
+                  child: Text(
+                    _equipment == null
+                        ? t('اختيار أجهزة المطبخ', 'Choose kitchen equipment')
+                        : t('تعديل أجهزة المطبخ', 'Edit kitchen equipment'),
                   ),
                 ),
                 const SizedBox(height: 8),
